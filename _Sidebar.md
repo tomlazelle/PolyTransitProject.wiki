@@ -15,6 +15,7 @@
 
 **Contracts**
 * [Contract Catalog](Contract-Catalog)
+* [Contract Lifecycle](Contract-Lifecycle)
 * [Contract CI](Contract-CI)
 * [Code Generation](Code-Generation)
 * [Contract Refresh](Contract-Refresh)

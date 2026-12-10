@@ -6,7 +6,7 @@ A language-neutral, contract-governed messaging framework over RabbitMQ. SDKs fo
 
 * **Start here:** [Quickstart](Quickstart), then [.NET](Quickstart-DotNet), [Python](Quickstart-Python), [TypeScript](Quickstart-TypeScript) or [Go](Quickstart-Go)
 * **Running it:** [Topology](Topology), [Operations](Operations), [Observability](Observability), [Benchmarks](Benchmarks)
-* **Contracts:** [Contract Catalog](Contract-Catalog), [Contract CI](Contract-CI), [Code Generation](Code-Generation), [Contract Refresh](Contract-Refresh), [Contract Notifications](Contract-Notifications)
+* **Contracts:** [Contract Catalog](Contract-Catalog), [Contract Lifecycle](Contract-Lifecycle), [Contract CI](Contract-CI), [Code Generation](Code-Generation), [Contract Refresh](Contract-Refresh), [Contract Notifications](Contract-Notifications)
 
 ## Specifications (in the repository, reviewed with the code)
 

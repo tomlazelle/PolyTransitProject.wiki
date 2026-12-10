@@ -34,7 +34,7 @@ A message is defined by a **contract**: a JSON Schema file, the same for every l
 }
 ```
 
-Start RabbitMQ and the Contract Registry (the registry seeds everything in `contracts/` at startup):
+Start RabbitMQ and the Contract Registry (for local development the registry seeds everything in `contracts/` at startup; real deployments register contracts from CI first, see [Contract Lifecycle](Contract-Lifecycle)):
 
 ```bash
 docker compose up -d rabbitmq contract-registry

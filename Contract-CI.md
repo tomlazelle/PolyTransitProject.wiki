@@ -18,6 +18,7 @@ from. The registry URL comes from `--registry-url` or `POLYTRANSIT_REGISTRY_URL`
 | `validate` | yes | `lint`, then a registry dry run per file: would it be accepted (valid, immutable, compatible if enforced)? |
 | `diff` | yes | For each version not yet published, the findings against its published predecessor ([compatibility](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/compatibility.md)). Informational: exit 0 |
 | `compatibility` | yes | The same, but exit 1 unless every new version is `compatible`. A published version whose file content changed is a `conflict` |
+| `verify` | yes | Each file must be published with identical content (`verified`, printing the registry's hash); otherwise `missing` or `mismatch` and exit 1. Run it after `publish`, before deploying |
 | `publish` | yes | Registers the versions in numeric order; `--dry-run` runs every check and stores nothing. Nothing is published if any file fails lint, and it stops at the first rejection |
 | `generate` | no | Writes C#, Python or TypeScript models from the files (`--language`, `--out`; `--check` writes nothing and fails when they are stale). See [codegen.md](Code-Generation) |
 
@@ -79,4 +80,4 @@ jobs:
 ```
 
 To check against a long-lived shared registry instead, set `POLYTRANSIT_REGISTRY_URL` and run `compatibility` (read-only) on
-pull requests, then `publish` on merge to your main branch.
+pull requests, then `publish` on merge to your main branch, followed by `verify`. The full workflow, with credentials, is [Contract Lifecycle](Contract-Lifecycle).
