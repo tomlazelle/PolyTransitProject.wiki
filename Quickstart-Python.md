@@ -49,4 +49,13 @@ async def main():
 asyncio.run(main())
 ```
 
+**Without a registered contract.** Validation needs a registered contract. To publish or consume without one, opt out per contract
+(explicit; a warning is logged at startup, and `registry_url` becomes optional):
+
+```python
+m = Messaging("scratch", amqp_url="amqp://guest:guest@localhost:5672/")
+m.publishes("scratch.note:1.0", validate=False)
+m.consumes("scratch.note:1.0", handler, validate=False)
+```
+
 Run the consumer first, then the producer. More options (retry, idempotency inbox, health): [python/README.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/python/README.md).

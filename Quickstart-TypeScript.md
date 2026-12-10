@@ -49,4 +49,13 @@ await m.start();
 process.on("SIGTERM", async () => { await m.stop(); process.exit(0); });   // lets in-flight handlers finish
 ```
 
+**Without a registered contract.** Validation needs a registered contract. To publish or consume without one, opt out per contract
+(explicit; a warning is logged at startup, and `registryUrl` becomes optional):
+
+```ts
+const m = new Messaging({ applicationName: "scratch", amqpUrl: "amqp://guest:guest@localhost:5672/" });
+m.publishes("scratch.note:1.0", { validate: false });
+m.consumes("scratch.note:1.0", async (ctx) => { /* ctx.payload is whatever was sent */ }, { validate: false });
+```
+
 Run the consumer first, then the producer. More options (retry, idempotency inbox, cancellation): [typescript/README.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/typescript/README.md).

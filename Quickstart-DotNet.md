@@ -69,6 +69,17 @@ builder.Services.AddMessaging(builder.Configuration.GetSection("Messaging"), opt
 });
 ```
 
+## Without a registered contract
+
+Validation needs a registered contract. To publish or consume without one, opt the message type out explicitly (a warning is logged at
+startup, nothing is fetched, and `ContractRegistry:BaseUrl` is not needed if every type opts out):
+
+```csharp
+options.AddPublisher<Note>().AddConsumer<Note, NoteConsumer>().AllowUnvalidated<Note>();
+```
+
+Leave the call out to require registration: startup then fails if the contract is not in the registry.
+
 ## Configuration
 
 ```json

@@ -2,6 +2,7 @@
 
 Each guide is short and does the same three things with the same contract, so the SDKs can talk to each other:
 
+0. **Register** the contract. Validation needs one; register it first.
 1. **Define** a message (a contract).
 2. **Publish** it.
 3. **Consume** it.
@@ -52,7 +53,27 @@ Every program below uses these settings (all SDKs read the same values):
 | AMQP URL | `amqp://guest:guest@localhost:5672/` |
 | Application name | any name unique to your app; it names your queues (`<app>.<contract>`) |
 
-What you get for free: the payload is validated against the contract **before** it is published (an invalid one raises
+## Validation needs a registered contract
+
+A message can only be validated against a contract that **exists in the registry**, so register it first (locally the registry seeds
+`contracts/`; in a real system CI registers it, see [Contract Lifecycle](Contract-Lifecycle)). Declare a contract the normal way and the
+SDK loads it at startup and **fails startup** if it is not registered.
+
+You may also publish and consume **without** a registered contract. That is an explicit opt-in, per contract, and means **no
+validation at all**: nothing is fetched from the registry, and a message is delivered as long as it is valid JSON in the standard
+envelope (the registry URL is then not needed either). The SDK logs a warning at startup for each such contract. The wire format is the
+same, so validated and unvalidated applications interoperate; a receiver that does validate checks what it receives.
+
+| SDK | Opt in (leave it out to require registration) |
+| --- | --- |
+| .NET | `options.AllowUnvalidated<OrderSubmitted>()` |
+| Python | `m.publishes("orders.order-submitted:1.0", validate=False)`, likewise `consumes`, `sends`, `handles`, `requests`, `responds` |
+| TypeScript | `m.publishes("orders.order-submitted:1.0", { validate: false })`, likewise the others |
+| Go | `m.Publishes("orders.order-submitted:1.0", polytransit.Unvalidated())`, likewise the others |
+
+Use it for prototypes or while a contract is still being designed; register the contract and remove the opt-in to get validation.
+
+What you get for free **with a registered contract**: the payload is validated against the contract **before** it is published (an invalid one raises
 and never reaches the broker), and again **before** your handler runs (an invalid inbound message goes to
 `<queue>._invalid`). A handler that throws is retried with a delay, then moved to `<queue>._error`.
 

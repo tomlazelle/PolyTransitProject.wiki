@@ -18,7 +18,7 @@ CI, and only then used by services. This page is the one authoritative workflow.
   the first dot. There are no automatically assigned version numbers.
 * **Published versions are immutable.** Re-registering identical content is idempotent. Different content for the same version is a conflict. To
   change a contract, add a new version.
-* **Registering is a pipeline step, before deployment.** Services never register contracts and the SDKs never create a missing one.
+* **Registering is a pipeline step, before deployment.** Services never register contracts and the SDKs never create a missing one. A message can be validated only against a registered contract; pub/sub without one is allowed only as an explicit opt-in with no validation (see below).
 * **Runtime clients are read-only.** At startup a service downloads the exact versions it declares, caches the validators and validates
   locally. No message causes a registry request.
 * **A new version does not change what a running client accepts.** A consumer accepts its declared version, plus versions you list
@@ -124,6 +124,20 @@ table: [registry security](https://github.com/tomlazelle/PolyTransitProject/blob
 For a laptop or the Compose demo, the registry can load a folder at startup (`Seeding:Directory`, set in `docker-compose.yml`). It is a
 **development bootstrap**: it is local to the registry process, skips token checks and is not a publication workflow. For anything shared,
 use the pipeline above and leave seeding off.
+
+## Pub/sub without a contract
+
+Validation needs a contract in the registry. An application may still publish and consume **without one**, but only by asking for it per
+contract (.NET `AllowUnvalidated<T>()`, Python `validate=False`, TypeScript `{ validate: false }`, Go `polytransit.Unvalidated()`). Then:
+
+* nothing is fetched from the registry and **no message is validated**, on publish or receipt (the payload must still be valid JSON in
+  the standard envelope);
+* the registry URL is optional when every contract is declared this way;
+* a startup warning names each such contract;
+* the wire format is unchanged, so a validated application can consume what an unvalidated one publishes, and checks it on receipt.
+
+Without the opt-in a declared contract must be registered, and startup fails if it is not. A contract declared both ways in one
+application is validated. Unvalidated contracts cannot use accepted versions or contract refresh (there is no registry version).
 
 ## What this does not do
 

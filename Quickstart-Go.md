@@ -67,6 +67,16 @@ func main() {
 }
 ```
 
+**Without a registered contract.** Pass `polytransit.Unvalidated()` to skip the registry and all validation (explicit opt-in; a warning is
+logged at startup, and `RegistryURL` is then optional):
+
+```go
+m.Publishes("scratch.note:1.0", polytransit.Unvalidated())
+m.Consumes("scratch.note:1.0", handler, polytransit.Unvalidated())
+```
+
+Runnable: [`go/examples/unvalidated`](https://github.com/tomlazelle/PolyTransitProject/blob/main/go/examples/unvalidated/main.go) (needs only RabbitMQ).
+
 `Publish` returns only after the broker confirmed the message. The same message is consumed by the .NET, Python and TypeScript
 SDKs, and theirs by yours. A runnable copy lives in [`go/examples/quickstart`](https://github.com/tomlazelle/PolyTransitProject/blob/main/go/examples/quickstart/main.go); the full
 feature list is in [`go/README.md`](https://github.com/tomlazelle/PolyTransitProject/blob/main/go/README.md).
