@@ -2,7 +2,7 @@
 
 Deliver an event or command **later**, at a UTC instant. Design and decisions: [ADR 008](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/adr/008-scheduling-abstraction.md). Epic: [#65](https://github.com/tomlazelle/PolyTransitProject/issues/65).
 
-**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) and the Hangfire provider (PT-612) are available. Quartz, the gateway and the Python, TypeScript and Go clients follow in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
+**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) the Hangfire provider (PT-612) and the Quartz.NET provider (PT-613) are available. The gateway and the Python, TypeScript and Go clients follow in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
 
 Scheduling controls the **first** delivery. It is separate from the consumer retry queues (`<queue>._retry.<ms>`), and ordinary publish/consume services do not run a scheduler.
 
@@ -121,3 +121,43 @@ The API is the same as above. What differs:
 | Operations | The Hangfire dashboard shows the jobs; PolyTransit schedule ids are the job argument. |
 
 **Try it:** `POLYTRANSIT_SCHEDULING_PROVIDER=hangfire POLYTRANSIT_SCHEDULING_CONNECTION="Host=postgres;Username=polytransit;Password=polytransit;Database=polytransit" docker compose --profile hangfire up -d --build --wait`, then the same `curl` calls as for the native scheduler. Use one provider at a time.
+
+## Quartz.NET provider (PT-613)
+
+Package `PolyTransit.Scheduling.Quartz`, decision record [ADR 011](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/adr/011-quartz-scheduling-provider.md). Your existing Quartz job store and scheduler nodes do the timing; no PolyTransit scheduler is deployed.
+
+```csharp
+// scheduling service: Quartz on the shared job store, but no hosted service, so it dispatches nothing
+services.AddMessaging(o => { o.UseRabbitMq(); o.AddPublisher<OrderCancelled>(); });
+services.AddQuartz(q =>
+{
+    q.ConfigureScheduler(o => o.InstanceName = "orders");
+    q.UsePersistentStore(s =>
+    {
+        s.ConfigureStore(o => o.StoreJobDataAsStrings = true);
+        s.UsePostgres(connectionString);          // add the Npgsql package to your application
+        s.UseSystemTextJsonSerializer();
+        s.UseClustering();
+    });
+});
+services.AddQuartzScheduling(configureScheduling: o => o.Owner = "orders");
+
+// a scheduler node: same job store and instance name, plus messaging (it publishes)
+services.AddQuartzHostedService(o => o.WaitForJobsToComplete = true);
+services.AddQuartzScheduling();
+```
+
+Create Quartz's tables with [`docs/scheduling-quartz-postgres.sql`](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/scheduling-quartz-postgres.sql) or `ProvisionSchema()` on the store builder. The API is the same as above. What differs:
+
+| Topic | Quartz provider |
+|---|---|
+| What Quartz stores | One durable job per schedule (group `polytransit`, name = schedule id) holding the frozen message as string-only job data under a versioned data contract (ADR 011), and one one-shot trigger at the due time. A key creates a marker job in `polytransit.idem`. |
+| Cancel / reschedule / dispatch | The trigger row is the atomic claim: dispatch, cancel and reschedule each remove or replace it in Quartz's own transaction, so exactly one wins. Cancel racing the due time is either `Cancelled` and never dispatched, or `TooLate` and dispatched once. |
+| Retries | A failed dispatch stores a new backed-off trigger (1 s doubling to 5 min, 10 attempts by default, `QuartzSchedulingOptions`), then the schedule is `Failed` with its error. A waiting retry can still be cancelled. |
+| Clustering | `UseClustering()` on every node; each schedule fires on one. A node that dies mid-dispatch is recovered by a surviving node (`RequestRecovery`), which dispatches the same message id again (at-least-once). |
+| Misfires | A trigger overdue beyond Quartz's `MisfireThreshold` (60 s) fires as soon as a scheduler is back; nothing is dropped. |
+| Timing | A producer in another process cannot wake an idle node: set the node's `IdleWaitTime` (Quartz default 30 s) to about 1 s for tight timing. |
+| Retry vs reschedule | A retry is automatic re-dispatch after a failure; a reschedule is you moving the due time. Both replace the trigger and both lose to a dispatcher that already claimed it. |
+| Retention | Finished schedules and their idempotency keys are removed after 7 days (`Retention`, `CleanupInterval`). |
+
+**Try it:** `POLYTRANSIT_SCHEDULING_PROVIDER=quartz POLYTRANSIT_SCHEDULING_CONNECTION="Host=postgres;Username=polytransit;Password=polytransit;Database=polytransit" docker compose --profile quartz up -d --build --wait`, then use the same `POST /schedule/...` endpoints on `localhost:5051`. Scale scheduler nodes with `--scale quartz-worker=3`. Use one provider at a time.
