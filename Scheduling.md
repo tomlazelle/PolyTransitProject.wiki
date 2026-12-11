@@ -2,7 +2,7 @@
 
 Deliver an event or command **later**, at a UTC instant. Design and decisions: [ADR 008](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/adr/008-scheduling-abstraction.md). Epic: [#65](https://github.com/tomlazelle/PolyTransitProject/issues/65).
 
-**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) are available. Hangfire, Quartz, the gateway and the Python, TypeScript and Go clients follow in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
+**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) and the Hangfire provider (PT-612) are available. Quartz, the gateway and the Python, TypeScript and Go clients follow in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
 
 Scheduling controls the **first** delivery. It is separate from the consumer retry queues (`<queue>._retry.<ms>`), and ordinary publish/consume services do not run a scheduler.
 
@@ -90,3 +90,34 @@ Publish/consume services deploy neither. Messages are validated and frozen when 
 
 **Try it:** `POLYTRANSIT_SCHEDULING_CONNECTION="Host=postgres;Username=polytransit;Password=polytransit;Database=polytransit" docker compose --profile scheduler up -d --build --wait`, then
 `curl -XPOST localhost:5051/schedule/order-cancelled -H 'content-type: application/json' -d '{"reason":"expired","delaySeconds":10}'`. `sample-consumer` logs the cancellation 10 seconds later. `GET /schedule/{id}` shows status, `DELETE /schedule/{id}` cancels.
+
+## Hangfire provider (PT-612)
+
+Package `PolyTransit.Scheduling.Hangfire`, decision record [ADR 010](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/adr/010-hangfire-scheduling-provider.md). Your existing Hangfire storage and server do the timing; no PolyTransit scheduler is deployed.
+
+```csharp
+// scheduling service: Hangfire storage only (no AddHangfireServer), so it dispatches nothing
+services.AddMessaging(o => { o.UseRabbitMq(); o.AddPublisher<OrderCancelled>(); });
+services.AddHangfire(c => c.UsePostgreSqlStorage(s => s.UseNpgsqlConnection(connectionString)));
+services.AddHangfireScheduling(configureScheduling: o => o.Owner = "orders");
+
+// the process that runs the Hangfire server: same storage, plus messaging (it publishes)
+services.AddMessaging(o => o.UseRabbitMq());
+services.AddHangfire(c => c.UsePostgreSqlStorage(s => s.UseNpgsqlConnection(connectionString)));
+services.AddHangfireServer(o => o.SchedulePollingInterval = TimeSpan.FromSeconds(1));
+services.AddHangfireScheduling();
+```
+
+The API is the same as above. What differs:
+
+| Topic | Hangfire provider |
+|---|---|
+| What Hangfire stores | One job per schedule, `HangfireDispatchJob.RunAsync(scheduleId)`. The message is **not** a job argument; it is a PolyTransit record (a Hangfire hash) in the same storage. |
+| Storage | Any Hangfire storage with hashes and distributed locks (SQL Server, PostgreSQL, Redis...). The application owns transactions; a schedule is durable when `Schedule...` returns. |
+| Timing | Bounded by Hangfire's `SchedulePollingInterval` (default 15 s) plus up to 1 s: Hangfire truncates its schedule index to whole seconds, so PolyTransit rounds the time **up** and never dispatches early. |
+| Cancel / reschedule | Atomic Hangfire state change while the job is `Scheduled`/`Enqueued`; once a worker has it (`Processing`, `Succeeded`, `Failed`) the answer is `TooLate`. A retry waiting for its next attempt can still be cancelled. |
+| Retries | Hangfire's automatic retry: 10 attempts, delays 1 s to 1 h, then the job is `Failed` (kept, with its error in `GetStatusAsync`). |
+| Duplicates | At-least-once, same message id. Storages with serializable transactions (Hangfire.PostgreSql) abort writes under concurrency; PolyTransit treats the post-publish bookkeeping as best effort so that does not republish. |
+| Operations | The Hangfire dashboard shows the jobs; PolyTransit schedule ids are the job argument. |
+
+**Try it:** `POLYTRANSIT_SCHEDULING_PROVIDER=hangfire POLYTRANSIT_SCHEDULING_CONNECTION="Host=postgres;Username=polytransit;Password=polytransit;Database=polytransit" docker compose --profile hangfire up -d --build --wait`, then the same `curl` calls as for the native scheduler. Use one provider at a time.
