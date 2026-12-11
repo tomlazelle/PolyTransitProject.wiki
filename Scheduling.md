@@ -2,7 +2,7 @@
 
 Deliver an event or command **later**, at a UTC instant. Design and decisions: [ADR 008](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/adr/008-scheduling-abstraction.md). Epic: [#65](https://github.com/tomlazelle/PolyTransitProject/issues/65).
 
-**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) the Hangfire provider (PT-612) the Quartz.NET provider (PT-613) and the HTTP gateway (PT-614) are available, and the Python abstraction and test fake (PT-620) and the Python gateway client for the native scheduler (PT-621). The Python gateway providers, then the TypeScript and Go clients, follow in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
+**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) the Hangfire provider (PT-612) the Quartz.NET provider (PT-613) and the HTTP gateway (PT-614) are available, and the Python abstraction and test fake (PT-620) the Python gateway client for the native scheduler (PT-621) and Hangfire (PT-622). The Python gateway providers, then the TypeScript and Go clients, follow in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
 
 Scheduling controls the **first** delivery. It is separate from the consumer retry queues (`<queue>._retry.<ms>`), and ordinary publish/consume services do not run a scheduler.
 
@@ -66,6 +66,18 @@ async with scheduler:                                                   # start(
 Run the gateway with `Gateway:Backend=postgres` (and its dispatcher, `Gateway:Dispatch=true` or a separate worker). Gateway answers map to the same types as the fake: `202/200` to `Created/AlreadyExists`, `409 idempotency_conflict` to `ScheduleConflictError`, `422 contract_invalid` to `ContractValidationError`, `409 too_late` to `TooLate`, `404` to `NotFound`/`None`, `401/403` to `SchedulerAuthError`, `501` to `SchedulerCapabilityError`, `400/413/422 contract_not_served` to `ScheduleRejectedError`, and an unreachable gateway or `5xx` to `SchedulerUnavailableError` (nothing was changed). A failed create is safe to retry only with an `idempotency_key`. Bearer tokens are never put in an error message.
 
 Tested against a real gateway (`tests/test_scheduling_live.py`): idempotency, status, reschedule, cancel, delivery through RabbitMQ with the scheduled message id, a gateway restart before the due time, and a broker outage across the due time (delivered after the broker returns). Runnable: `python/examples/scheduling_gateway.py`.
+
+### Python: Hangfire (PT-622)
+
+No Hangfire or .NET runtime in the Python service: run the gateway with `Gateway:Backend=hangfire` next to your existing Hangfire server and storage (the gateway writes the PolyTransit record and the stable job; your Hangfire server dispatches it), then:
+
+```python
+scheduler = Scheduler(create_provider("hangfire", base_url="https://scheduling.internal", token=my_token), registry_url="http://registry:5050")
+```
+
+`"hangfire"`, `"native"` and `"gateway"` are the same client; the name only documents which backend you expect, and `scheduler.capabilities.provider` reports what the gateway actually runs. Everything else is as for the native scheduler, with the Hangfire provider's rules (ADR 010): a due time is rounded up to the next second, cancel and reschedule use Hangfire's atomic state change (`tooLate` when the server already took the job). Idempotency keys make client retries safe: after a timeout (`SchedulerUnavailableError.maybe_applied`) repeat the create with the same key and you get `alreadyExists` with the original id and message id. The owner (JWT `tenant`, else `sub`) is the gateway's, so a retry from another identity cannot see or change the schedule.
+
+Tested live (`POLYTRANSIT_GATEWAY_BACKEND=hangfire`, `POLYTRANSIT_SCHEDULING_PROVIDER=hangfire pytest tests/test_scheduling_live.py`): Python client, gateway, Hangfire on PostgreSQL, RabbitMQ and a consumer, including a lost-response retry, a gateway restart and a broker outage.
 
 ## Rules
 
