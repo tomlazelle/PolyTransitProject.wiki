@@ -2,7 +2,7 @@
 
 Deliver an event or command **later**, at a UTC instant. Design and decisions: [ADR 008](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/adr/008-scheduling-abstraction.md). Epic: [#65](https://github.com/tomlazelle/PolyTransitProject/issues/65).
 
-**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) the Hangfire provider (PT-612) the Quartz.NET provider (PT-613) and the HTTP gateway (PT-614) are available. The and the Python, TypeScript and Go clients follow in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
+**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) the Hangfire provider (PT-612) the Quartz.NET provider (PT-613) and the HTTP gateway (PT-614) are available, and the Python abstraction and test fake (PT-620). The Python gateway providers, then the TypeScript and Go clients, follow in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
 
 Scheduling controls the **first** delivery. It is separate from the consumer retry queues (`<queue>._retry.<ms>`), and ordinary publish/consume services do not run a scheduler.
 
@@ -25,6 +25,29 @@ await scheduler.RescheduleAsync(r.Id, newDueAtUtc);     // RescheduleResult
 ```
 
 The message type must be declared like any publish (`AddPublisher` / `AddCommandSender`). It is validated against its registered contract **when you schedule**, and the envelope, headers, message id and trace context are frozen then. A contract change later cannot alter a stored message.
+
+## Use (Python, PT-620)
+
+```python
+from datetime import datetime, timedelta, timezone
+from polytransit import Scheduler, create_provider
+
+scheduler = Scheduler(create_provider("fake"), registry_url="http://registry:5050")   # a real provider arrives with PT-621..623
+scheduler.events("orders.order-cancelled:1.0")
+scheduler.commands("billing.charge-card:1.0")
+
+async with scheduler:                                    # loads and compiles the contracts, closes the provider on exit
+    r = await scheduler.schedule_event("orders.order-cancelled", {"orderId": "o-1"},
+                                       due_at_utc=datetime.now(timezone.utc) + timedelta(hours=1), idempotency_key="cancel:o-1")
+    await scheduler.schedule_command("billing.charge-card", "billing", {"orderId": "o-1"}, due_at_utc=due)
+    info = await scheduler.get_status(r.id)              # ScheduleInfo or None; never contains the payload
+    await scheduler.cancel(r.id)                         # CancelOutcome: cancelled / alreadyCancelled / tooLate / notFound
+    await scheduler.reschedule(r.id, new_due)            # RescheduleResult: rescheduled / tooLate / cancelled / notFound
+```
+
+Same rules as .NET: naive or non-UTC `datetime` is a `ValueError` (never silently converted), the payload is validated against its contract before the provider is called (`ContractValidationError`), the same idempotency key with different content raises `ScheduleConflictError`, an operation the provider does not support raises `SchedulerCapabilityError`, and a backend outage raises `SchedulerUnavailableError` (nothing was changed). `close()` refuses new calls and waits for in-flight ones. Enum values and `ScheduleId` (`sch_` + 32 hex, pattern `[A-Za-z0-9._:-]{1,128}`) are the gateway's wire values, checked against the OpenAPI file in tests.
+
+`FakeScheduleProvider` is the test double: `begin_dispatch`, `complete_dispatch` and `fail_dispatch` play the backend's worker so you can test the `tooLate` races. Providers implement `ScheduleProvider` (`create`, `get`, `cancel`, `reschedule`, `close`, `capabilities`) and register with `register_provider(name, factory)`. Runnable: `python python/examples/scheduling_fake.py`.
 
 ## Rules
 
