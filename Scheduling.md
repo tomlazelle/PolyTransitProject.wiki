@@ -2,7 +2,7 @@
 
 Deliver an event or command **later**, at a UTC instant. Design and decisions: [ADR 008](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/adr/008-scheduling-abstraction.md). Epic: [#65](https://github.com/tomlazelle/PolyTransitProject/issues/65).
 
-**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) the Hangfire provider (PT-612) and the Quartz.NET provider (PT-613) are available. The gateway and the Python, TypeScript and Go clients follow in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
+**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) the Hangfire provider (PT-612) the Quartz.NET provider (PT-613) and the HTTP gateway (PT-614) are available. The and the Python, TypeScript and Go clients follow in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
 
 Scheduling controls the **first** delivery. It is separate from the consumer retry queues (`<queue>._retry.<ms>`), and ordinary publish/consume services do not run a scheduler.
 
@@ -161,3 +161,36 @@ Create Quartz's tables with [`docs/scheduling-quartz-postgres.sql`](https://gith
 | Retention | Finished schedules and their idempotency keys are removed after 7 days (`Retention`, `CleanupInterval`). |
 
 **Try it:** `POLYTRANSIT_SCHEDULING_PROVIDER=quartz POLYTRANSIT_SCHEDULING_CONNECTION="Host=postgres;Username=polytransit;Password=polytransit;Database=polytransit" docker compose --profile quartz up -d --build --wait`, then use the same `POST /schedule/...` endpoints on `localhost:5051`. Scale scheduler nodes with `--scale quartz-worker=3`. Use one provider at a time.
+
+## Scheduling gateway: Python, TypeScript and Go (PT-614)
+
+Services that are not .NET schedule through an authenticated HTTP/JSON gateway that fronts the native, Hangfire or Quartz provider. Decision record [ADR 012](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/adr/012-scheduling-gateway.md), full guide [docs/scheduling-gateway.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/scheduling-gateway.md), machine-readable API [`openapi.v1.json`](https://github.com/tomlazelle/PolyTransitProject/blob/main/dotnet/src/PolyTransit.SchedulingGateway/openapi.v1.json) (also at `GET /v1/openapi.json`).
+
+```bash
+curl -X POST https://scheduling.internal/v1/schedules -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' -d '{
+  "kind": "event", "contract": "orders.order-cancelled", "contractVersion": "1.0",
+  "dueAtUtc": "2030-01-01T00:00:00Z", "idempotencyKey": "order-42-expiry",
+  "payload": { "orderId": "6f1c...", "reason": "payment window expired", "cancelledAt": "2030-01-01T00:00:00Z" } }'
+# 202 {"id":"sch_...","outcome":"created","status":"scheduled","dueAtUtc":"...","messageId":"...","delivery":"not-confirmed"}
+```
+
+| Call | Result |
+|---|---|
+| `POST /v1/schedules` | `202` created, `200` `alreadyExists` (same key and content), `409 idempotency_conflict`, `422 contract_invalid` / `contract_not_served` |
+| `GET /v1/schedules/{id}` | status (`scheduled`, `dispatching`, `dispatched`, `cancelled`, `failed`); never the payload |
+| `POST /v1/schedules/{id}/cancel` | `200` `cancelled` / `alreadyCancelled`; `409 too_late` once dispatch began |
+| `POST /v1/schedules/{id}/reschedule` `{"dueAtUtc"}` | `200`; `409 too_late` / `cancelled` |
+| `GET /v1/capabilities` | version, backend and what it supports |
+
+Rules to know:
+
+* **`202` means durable, not delivered.** `dispatched` means the broker confirmed the publish. Delivery is at-least-once with the same `messageId`.
+* **Instants are UTC** (`Z` or `+00:00`); a local offset is `400`.
+* **Identity:** a JWT with scopes `schedules:create|read|cancel|reschedule` (or `schedules:manage`), a `namespaces` claim for the contract namespaces the caller may use, and an owner (`tenant`, else `sub`). A caller only sees its own schedules; others read as `404`. No registry access is needed by callers; the gateway needs registry read only.
+* **The gateway serves only the contracts you list** (`Gateway:Contracts`), validates the payload against the registry contract, and never returns or logs it.
+* **Backend:** `Gateway:Backend` = `postgres`, `hangfire` or `quartz`; workers for that engine run separately (or `Gateway:Dispatch=true` for a small setup).
+* **If the gateway is down,** only scheduling calls fail; publishing and consuming are unaffected.
+
+Clients in other languages must pass the shared files in [`conformance/scheduling/`](https://github.com/tomlazelle/PolyTransitProject/tree/main/conformance/scheduling).
+
+**Try it:** `docker compose --profile gateway up -d --build --wait` (default backend Quartz; `POLYTRANSIT_GATEWAY_BACKEND=postgres|hangfire`), gateway on `localhost:5052` with auth disabled for the laptop demo.
