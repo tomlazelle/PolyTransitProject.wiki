@@ -2,7 +2,7 @@
 
 Deliver an event or command **later**, at a UTC instant. Design and decisions: [ADR 008](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/adr/008-scheduling-abstraction.md). Epic: [#65](https://github.com/tomlazelle/PolyTransitProject/issues/65).
 
-**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) the Hangfire provider (PT-612) the Quartz.NET provider (PT-613) and the HTTP gateway (PT-614) are available, and the Python abstraction and test fake (PT-620). The Python gateway providers, then the TypeScript and Go clients, follow in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
+**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) the Hangfire provider (PT-612) the Quartz.NET provider (PT-613) and the HTTP gateway (PT-614) are available, and the Python abstraction and test fake (PT-620) and the Python gateway client for the native scheduler (PT-621). The Python gateway providers, then the TypeScript and Go clients, follow in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
 
 Scheduling controls the **first** delivery. It is separate from the consumer retry queues (`<queue>._retry.<ms>`), and ordinary publish/consume services do not run a scheduler.
 
@@ -48,6 +48,24 @@ async with scheduler:                                    # loads and compiles th
 Same rules as .NET: naive or non-UTC `datetime` is a `ValueError` (never silently converted), the payload is validated against its contract before the provider is called (`ContractValidationError`), the same idempotency key with different content raises `ScheduleConflictError`, an operation the provider does not support raises `SchedulerCapabilityError`, and a backend outage raises `SchedulerUnavailableError` (nothing was changed). `close()` refuses new calls and waits for in-flight ones. Enum values and `ScheduleId` (`sch_` + 32 hex, pattern `[A-Za-z0-9._:-]{1,128}`) are the gateway's wire values, checked against the OpenAPI file in tests.
 
 `FakeScheduleProvider` is the test double: `begin_dispatch`, `complete_dispatch` and `fail_dispatch` play the backend's worker so you can test the `tooLate` races. Providers implement `ScheduleProvider` (`create`, `get`, `cancel`, `reschedule`, `close`, `capabilities`) and register with `register_provider(name, factory)`. Runnable: `python python/examples/scheduling_fake.py`.
+
+### Python: native PostgreSQL scheduler (PT-621)
+
+The Python SDK reaches a real backend through the gateway, so the first-party scheduler needs no Python-side database driver or worker:
+
+```python
+from polytransit import Scheduler, create_provider
+
+provider = create_provider("native", base_url="https://scheduling.internal", token=my_token)   # "gateway" is the same class; token may be a callable
+scheduler = Scheduler(provider, registry_url="http://registry:5050")     # validates locally; the gateway validates again
+scheduler.events("orders.order-cancelled:1.0")                          # events("...", validate=False) = only the gateway validates, no registry needed
+async with scheduler:                                                   # start() reads GET /v1/capabilities and refuses an API version other than 1
+    ...
+```
+
+Run the gateway with `Gateway:Backend=postgres` (and its dispatcher, `Gateway:Dispatch=true` or a separate worker). Gateway answers map to the same types as the fake: `202/200` to `Created/AlreadyExists`, `409 idempotency_conflict` to `ScheduleConflictError`, `422 contract_invalid` to `ContractValidationError`, `409 too_late` to `TooLate`, `404` to `NotFound`/`None`, `401/403` to `SchedulerAuthError`, `501` to `SchedulerCapabilityError`, `400/413/422 contract_not_served` to `ScheduleRejectedError`, and an unreachable gateway or `5xx` to `SchedulerUnavailableError` (nothing was changed). A failed create is safe to retry only with an `idempotency_key`. Bearer tokens are never put in an error message.
+
+Tested against a real gateway (`tests/test_scheduling_live.py`): idempotency, status, reschedule, cancel, delivery through RabbitMQ with the scheduled message id, a gateway restart before the due time, and a broker outage across the due time (delivered after the broker returns). Runnable: `python/examples/scheduling_gateway.py`.
 
 ## Rules
 
