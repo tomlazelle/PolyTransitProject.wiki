@@ -11,6 +11,7 @@
 * [Topology](Topology)
 * [Operations](Operations)
 * [Observability](Observability)
+* [Scheduling](Scheduling)
 * [Benchmarks](Benchmarks)
 
 **Contracts**
