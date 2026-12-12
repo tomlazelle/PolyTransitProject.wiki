@@ -29,3 +29,9 @@ o.UseOutbox(b => b.UsePostgres(existingNpgsqlDataSource));   // reuse your pool;
 * `UseOutboxPostgres` and `IPostgresOutbox` still work (same thing underneath).
 * Production: apply [outbox-postgres.sql](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox-postgres.sql) as a migration and pass `createSchema: false`; the app role then needs no DDL rights.
 * Raw Npgsql and EF Core (`GetDbTransaction()`) examples, and the kept guarantees (SKIP LOCKED claims, token fencing, redelivery with the same message id), are in [docs/outbox.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox.md).
+
+## Provider conformance suite (PT-716)
+
+Every outbox storage provider must pass one shared suite (`PolyTransit.Outbox.Conformance`, 25 tests against the real database): atomic commit/rollback, rejection of foreign and other-database transactions, envelope preservation, scope isolation, ordering keys and poison, exclusive claims, fencing tokens, leases, concurrent dispatchers, retention, and at-least-once recovery (outage, unknown outcome, crash after the broker confirm). PostgreSQL is the first provider. To add one, subclass `OutboxProviderConformanceTests` and implement the harness hooks: [provider checklist](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox-provider-conformance.md).
+
+PostgreSQL refuses a transaction on a database with a different name (`verifyDatabase: false` to opt out, for pooler aliases).
