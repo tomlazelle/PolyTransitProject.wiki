@@ -2,7 +2,7 @@
 
 Deliver an event or command **later**, at a UTC instant. Design and decisions: [ADR 008](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/adr/008-scheduling-abstraction.md). Epic: [#65](https://github.com/tomlazelle/PolyTransitProject/issues/65).
 
-**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) the Hangfire provider (PT-612) the Quartz.NET provider (PT-613) and the HTTP gateway (PT-614) are available, and the Python abstraction and test fake (PT-620) the Python gateway client for the native scheduler (PT-621), Hangfire (PT-622) and Quartz (PT-623), and the TypeScript abstraction and test fake (PT-630). The TypeScript native scheduler client (PT-631) is available; Hangfire for TypeScript (PT-632) is available; Quartz for TypeScript, then the Go client, follow in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
+**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) the Hangfire provider (PT-612) the Quartz.NET provider (PT-613) and the HTTP gateway (PT-614) are available, and the Python abstraction and test fake (PT-620) the Python gateway client for the native scheduler (PT-621), Hangfire (PT-622) and Quartz (PT-623), and the TypeScript abstraction and test fake (PT-630). The TypeScript native scheduler client (PT-631) is available; Hangfire (PT-632) and Quartz (PT-633) for TypeScript are available; the Go client follows in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
 
 Scheduling controls the **first** delivery. It is separate from the consumer retry queues (`<queue>._retry.<ms>`), and ordinary publish/consume services do not run a scheduler.
 
@@ -143,6 +143,20 @@ const scheduler = new Scheduler({ provider: createProvider("hangfire", { baseUrl
 `"hangfire"`, `"native"` and `"gateway"` are the same client; the name documents which backend you expect and `scheduler.capabilities.provider` reports what the gateway actually runs. Hangfire's rules apply (ADR 010): a due time is rounded up to the next second, cancel and reschedule use Hangfire's atomic state change (`tooLate` when the server already took the job). After a timeout (`SchedulerUnavailableError.maybeApplied`) repeat the create with the same `idempotencyKey` and you get `alreadyExists` with the original id and message id. The owner (JWT `tenant`, else `sub`) is the gateway's, so another identity cannot see or change the schedule.
 
 Tested live (`POLYTRANSIT_GATEWAY_BACKEND=hangfire`, `POLYTRANSIT_SCHEDULING_PROVIDER=hangfire`, `test/scheduling-live.test.ts`): TypeScript client, gateway, Hangfire on PostgreSQL, RabbitMQ and a consumer, including a lost-response retry, a gateway restart and a broker outage.
+
+### TypeScript: Quartz (PT-633)
+
+No Quartz.NET in the Node service: run the gateway with `Gateway:Backend=quartz` against your Quartz job store (and your Quartz scheduler nodes, or `Gateway:Dispatch=true` for a small setup), then:
+
+```ts
+const scheduler = new Scheduler({ provider: createProvider("quartz", { baseUrl: "https://scheduling.internal", token: myToken }), registryUrl: "http://registry:5050" });
+```
+
+Same client, `ScheduleId`, idempotency keys, errors and canonical envelope as the other backends. Quartz specifics a caller can observe (ADR 011): a due time already in the past, or one missed while no scheduler node ran (a misfire), is never dropped: it is dispatched as soon as a node is back, and `getStatus` then shows `dispatched` with `dispatchedAtUtc` later than `dueAtUtc`. A failed dispatch retries with backoff (`attempts` rises, `status` stays `scheduled`) and ends `failed`; a waiting retry can still be cancelled. Quartz idles up to 30 s between checks unless the node sets `IdleWaitTime`.
+
+**Availability, authorization and configuration are the gateway's, separate from the messaging transport:** the Node service configures `baseUrl` and a token for the gateway, and `amqpUrl`/`registryUrl` only for its own publishing and consuming. If the gateway is down only scheduling calls fail (`SchedulerUnavailableError`); publishing and consuming carry on. Scheduling never replaces consumer retry.
+
+Tested live (`POLYTRANSIT_GATEWAY_BACKEND=quartz`, `POLYTRANSIT_SCHEDULING_PROVIDER=quartz`, `test/scheduling-live.test.ts`): TypeScript client, gateway, Quartz on PostgreSQL, RabbitMQ and a consumer, including a late schedule, a lost-response retry, a gateway restart and a broker outage.
 
 ## Rules
 
