@@ -35,3 +35,17 @@ o.UseOutbox(b => b.UsePostgres(existingNpgsqlDataSource));   // reuse your pool;
 Every outbox storage provider must pass one shared suite (`PolyTransit.Outbox.Conformance`, 25 tests against the real database): atomic commit/rollback, rejection of foreign and other-database transactions, envelope preservation, scope isolation, ordering keys and poison, exclusive claims, fencing tokens, leases, concurrent dispatchers, retention, and at-least-once recovery (outage, unknown outcome, crash after the broker confirm). PostgreSQL is the first provider. To add one, subclass `OutboxProviderConformanceTests` and implement the harness hooks: [provider checklist](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox-provider-conformance.md).
 
 PostgreSQL refuses a transaction on a database with a different name (`verifyDatabase: false` to opt out, for pooler aliases).
+
+## Dedicated dispatcher worker (PT-712)
+
+`OutboxOptions.Mode`: `Combined` (default), `WriterOnly` (the application commits business + outbox rows, no dispatcher) and `DispatcherOnly` (a worker that reads the same outbox database, one scope, declares no message types).
+
+```csharp
+o.UseOutbox(b => b.UsePostgres(cs, scope: "orders"), x => x.Mode = OutboxMode.WriterOnly);                          // application
+o.UseOutbox(b => b.UsePostgres(cs, createSchema: false, scope: "orders"), x => x.Mode = OutboxMode.DispatcherOnly);  // worker
+```
+
+* Try it: `docker compose --profile outbox up -d --build --wait`, then `POST http://localhost:5053/orders` (add `?rollback=true` to see a rollback never publish). Scale workers with `--scale outbox-worker=3`.
+* Health: `AddOutboxDispatcherCheck()`. Metrics: meter `PolyTransit.Outbox` (published, retried, poisoned, claims_lost, round_errors).
+* Use separate database credentials: the application inserts, the worker selects/updates/deletes with no DDL. No HTTP enqueue API exists, by design.
+* Details: [docs/outbox.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox.md).
