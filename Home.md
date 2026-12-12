@@ -11,7 +11,7 @@ A language-neutral, contract-governed messaging framework over RabbitMQ. SDKs fo
 ## Specifications (in the repository, reviewed with the code)
 
 * [Wire protocol](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/protocol.md) and [delivery semantics](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/delivery-semantics.md)
-* [Commands](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/commands.md), [request/response](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/request-response.md), [idempotency](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/idempotency.md), [outbox](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox.md)
+* [Commands](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/commands.md), [request/response](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/request-response.md), [idempotency](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/idempotency.md), [outbox](Outbox)
 * [Compatibility](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/compatibility.md) and [registry security](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/registry-security.md)
 * [Architecture decisions](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/adr), [conformance suite](https://github.com/tomlazelle/PolyTransitProject/blob/main/conformance/README.md), [roadmap](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/ROADMAP.md), [changelog](https://github.com/tomlazelle/PolyTransitProject/blob/main/CHANGELOG.md)
 

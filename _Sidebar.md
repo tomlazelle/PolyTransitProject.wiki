@@ -12,6 +12,7 @@
 * [Operations](Operations)
 * [Observability](Observability)
 * [Scheduling](Scheduling)
+* [Outbox](Outbox)
 * [Benchmarks](Benchmarks)
 
 **Contracts**

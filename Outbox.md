@@ -1,0 +1,20 @@
+# Transactional outbox (.NET)
+
+Store a message in the **same local transaction** as your business change; a dispatcher publishes it after commit (at-least-once). Full guide: [docs/outbox.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox.md).
+
+## Storage-neutral API (PT-710)
+
+```csharp
+o.UseOutboxPostgres(connectionString, scope: "orders");   // scope optional; see below
+...
+await outbox.EnqueueAsync(tx, new OrderSubmitted(...));    // IMessageOutbox; tx = the provider's own transaction object
+```
+
+* `IMessageOutbox` does not name a database. The transaction is opaque; a foreign one throws `OutboxTransactionMismatchException` before anything is written.
+* The write side (`IOutboxWriter`) is separate from the dispatcher side (`IOutboxStore`). A provider supplies both; storage is never the broker transport.
+* `UseOutbox(b => b.UseProvider(...))` registers a provider; one per app, misconfiguration fails at startup. No `UseOutbox` means no outbox code and no database.
+* **Scope:** applications sharing a database set different scopes so each dispatcher claims only its own messages. Default scope keeps existing behaviour.
+* Existing `IPostgresOutbox` code keeps working. `OutboxEnqueueOptions` moved to `PolyTransit.Outbox`.
+* Guarantees and provider rules: [ADR 014](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/adr/014-outbox-storage-providers.md).
+
+Upgrading PostgreSQL adds an `owner` column; if the app role does not own the table, run [outbox-postgres.sql](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox-postgres.sql) as a migration and pass `createSchema: false`.
