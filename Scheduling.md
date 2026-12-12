@@ -2,7 +2,7 @@
 
 Deliver an event or command **later**, at a UTC instant. Design and decisions: [ADR 008](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/adr/008-scheduling-abstraction.md). Epic: [#65](https://github.com/tomlazelle/PolyTransitProject/issues/65).
 
-**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) the Hangfire provider (PT-612) the Quartz.NET provider (PT-613) and the HTTP gateway (PT-614) are available, and the Python abstraction and test fake (PT-620) the Python gateway client for the native scheduler (PT-621), Hangfire (PT-622) and Quartz (PT-623), and the TypeScript abstraction and test fake (PT-630). The TypeScript native scheduler client (PT-631) is available; Hangfire (PT-632) and Quartz (PT-633) for TypeScript are available; the Go client follows in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
+**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) the Hangfire provider (PT-612) the Quartz.NET provider (PT-613) and the HTTP gateway (PT-614) are available, and the Python abstraction and test fake (PT-620) the Python gateway client for the native scheduler (PT-621), Hangfire (PT-622) and Quartz (PT-623), the TypeScript abstraction, test fake and gateway clients (PT-630..633), and the Go abstraction and test fake (PT-640). The Go gateway clients follow in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
 
 Scheduling controls the **first** delivery. It is separate from the consumer retry queues (`<queue>._retry.<ms>`), and ordinary publish/consume services do not run a scheduler.
 
@@ -157,6 +157,26 @@ Same client, `ScheduleId`, idempotency keys, errors and canonical envelope as th
 **Availability, authorization and configuration are the gateway's, separate from the messaging transport:** the Node service configures `baseUrl` and a token for the gateway, and `amqpUrl`/`registryUrl` only for its own publishing and consuming. If the gateway is down only scheduling calls fail (`SchedulerUnavailableError`); publishing and consuming carry on. Scheduling never replaces consumer retry.
 
 Tested live (`POLYTRANSIT_GATEWAY_BACKEND=quartz`, `POLYTRANSIT_SCHEDULING_PROVIDER=quartz`, `test/scheduling-live.test.ts`): TypeScript client, gateway, Quartz on PostgreSQL, RabbitMQ and a consumer, including a late schedule, a lost-response retry, a gateway restart and a broker outage.
+
+## Use (Go, PT-640)
+
+```go
+s, _ := polytransit.NewScheduler(polytransit.SchedulerConfig{Provider: provider, RegistryURL: "http://registry:5050"}) // provider: a real one arrives with PT-641..643
+_ = s.Events("orders.order-cancelled:1.0")
+_ = s.Commands("billing.charge-card:1.0")
+_ = s.Start(ctx)                                    // loads and compiles the contracts, opens the provider
+defer s.Close(ctx)                                  // refuses new calls, waits for in-flight ones (or ctx), closes the provider
+
+r, err := s.ScheduleEvent(ctx, "orders.order-cancelled", payload, time.Now().Add(time.Hour), polytransit.WithIdempotencyKey("cancel:o-1"))
+_, err = s.ScheduleCommand(ctx, "billing.charge-card", "billing", payload, due)
+info, err := s.GetStatus(ctx, string(r.ID))         // (*ScheduleInfo, error); (nil, nil) when unknown; never contains the payload
+outcome, err := s.Cancel(ctx, string(r.ID))         // CancelCancelled | CancelAlreadyCancelled | CancelTooLate | CancelNotFound
+res, err := s.Reschedule(ctx, string(r.ID), newDue) // res.Outcome: RescheduleRescheduled | RescheduleTooLate | RescheduleCancelled | RescheduleNotFound
+```
+
+Same rules as the other SDKs. A `time.Time` is an absolute instant (converted to UTC, rounded up to the millisecond so it is never early); the zero time is refused. The payload is validated against its contract before the provider is called (`*ContractValidationError`); `NaN` and unserializable values are refused. The same key with different content returns `*ScheduleConflictError`; an unsupported operation returns `*SchedulerCapabilityError`; a backend outage returns `*SchedulerUnavailableError` (`MaybeApplied` says whether the request may have taken effect). Every failure matches `errors.Is(err, polytransit.ErrScheduling)`; `ErrSchedulerNotStarted`, `ErrSchedulerClosed` and `ErrSchedulerAuth` are the lifecycle and credential sentinels. Every call takes a `context.Context`: cancelling before the request is sent changes nothing, cancelling a write already sent leaves the outcome unknown. `ScheduleID` is a string type (`sch_` + 32 hex, `[A-Za-z0-9._:-]{1,128}`); the status and outcome constants are the gateway's wire values, checked against the OpenAPI file in tests.
+
+`FakeScheduleProvider` is the test double (`BeginDispatch`, `CompleteDispatch`, `FailDispatch` play the backend's worker to test the `tooLate` races). Providers implement `ScheduleProvider` (and optionally `ProviderOpener`) and register with `RegisterProvider(name, factory)`. Runnable: `cd go && go run ./examples/scheduling_fake`.
 
 ## Rules
 
