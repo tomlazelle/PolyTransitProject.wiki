@@ -2,7 +2,7 @@
 
 Deliver an event or command **later**, at a UTC instant. Design and decisions: [ADR 008](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/adr/008-scheduling-abstraction.md). Epic: [#65](https://github.com/tomlazelle/PolyTransitProject/issues/65).
 
-**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) the Hangfire provider (PT-612) the Quartz.NET provider (PT-613) and the HTTP gateway (PT-614) are available, and the Python abstraction and test fake (PT-620) the Python gateway client for the native scheduler (PT-621), Hangfire (PT-622) and Quartz (PT-623), the TypeScript abstraction, test fake and gateway clients (PT-630..633), and the Go abstraction and test fake (PT-640). The Go native scheduler (PT-641) and Hangfire (PT-642) clients are available; Quartz for Go follows in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
+**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) the Hangfire provider (PT-612) the Quartz.NET provider (PT-613) and the HTTP gateway (PT-614) are available, and the Python abstraction and test fake (PT-620) the Python gateway client for the native scheduler (PT-621), Hangfire (PT-622) and Quartz (PT-623), the TypeScript abstraction, test fake and gateway clients (PT-630..633), and the Go abstraction and test fake (PT-640). The Go native scheduler (PT-641), Hangfire (PT-642) and Quartz (PT-643) clients are available, which completes the epic's SDK work in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
 
 Scheduling controls the **first** delivery. It is separate from the consumer retry queues (`<queue>._retry.<ms>`), and ordinary publish/consume services do not run a scheduler.
 
@@ -206,6 +206,21 @@ s, _ := polytransit.NewScheduler(polytransit.SchedulerConfig{Provider: provider,
 `"hangfire"`, `"native"` and `"gateway"` are the same client; the name documents which backend you expect and `s.Capabilities().Provider` reports what the gateway actually runs. Hangfire's rules apply (ADR 010): a due time is rounded up to the next second, cancel and reschedule use Hangfire's atomic state change (`CancelTooLate`/`RescheduleTooLate` when the server already took the job). After a timeout or a cancelled write (`SchedulerUnavailableError.MaybeApplied`) repeat the create with the same `WithIdempotencyKey` and you get `CreateAlreadyExists` with the original id and message id. The owner (JWT `tenant`, else `sub`) is the gateway's, so another identity cannot see or change the schedule.
 
 Tested live (`POLYTRANSIT_GATEWAY_BACKEND=hangfire POLYTRANSIT_SCHEDULING_PROVIDER=hangfire go test -run TestSchedulingLive`): Go client, gateway, Hangfire on PostgreSQL, RabbitMQ and a consumer, including a lost-response retry, a gateway restart and a broker outage.
+
+### Go: Quartz (PT-643)
+
+No Quartz.NET in the Go service: run the gateway with `Gateway:Backend=quartz` against your Quartz job store (and your Quartz scheduler nodes, or `Gateway:Dispatch=true` for a small setup), then:
+
+```go
+provider, _ := polytransit.CreateProvider("quartz", map[string]any{"baseUrl": "https://scheduling.internal", "token": myToken})
+s, _ := polytransit.NewScheduler(polytransit.SchedulerConfig{Provider: provider, RegistryURL: "http://registry:5050"})
+```
+
+Same client, `ScheduleID`, idempotency keys, errors and canonical envelope as the other backends. Quartz specifics a caller can observe (ADR 011): a due time already in the past, or one missed while no scheduler node ran (a misfire), is never dropped: it is dispatched as soon as a node is back, and `GetStatus` then shows `StatusDispatched` with `DispatchedAtUTC` after `DueAtUTC`. A failed dispatch retries with backoff (`Attempts` rises, the status stays `StatusScheduled`) and ends `StatusFailed`; a waiting retry can still be cancelled. Quartz idles up to 30 s between checks unless the node sets `IdleWaitTime`.
+
+**Availability, authorization and configuration are the gateway's, separate from the messaging transport:** the Go service configures `baseUrl` and a token for the gateway, and `AMQPURL`/`RegistryURL` only for its own publishing and consuming. If the gateway is down only scheduling calls fail (`*SchedulerUnavailableError`); publishing and consuming carry on. Scheduling never replaces consumer retry.
+
+Tested live (`POLYTRANSIT_GATEWAY_BACKEND=quartz POLYTRANSIT_SCHEDULING_PROVIDER=quartz go test -run TestSchedulingLive`): Go client, gateway, Quartz on PostgreSQL, RabbitMQ and a consumer, including a late schedule, a lost-response retry, a gateway restart and a broker outage.
 
 ## Rules
 
