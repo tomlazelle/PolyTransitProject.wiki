@@ -390,3 +390,20 @@ Rules to know:
 Clients in other languages must pass the shared files in [`conformance/scheduling/`](https://github.com/tomlazelle/PolyTransitProject/tree/main/conformance/scheduling).
 
 **Try it:** `docker compose --profile gateway up -d --build --wait` (default backend Quartz; `POLYTRANSIT_GATEWAY_BACKEND=postgres|hangfire`), gateway on `localhost:5052` with auth disabled for the laptop demo.
+
+## Storing large message bodies (PT-650)
+
+By default a scheduled message is stored whole in the scheduling engine. With a **body store**, a message larger than `SchedulingOptions.InlineMaxBytes` (256 KiB by default) is written to the store first and the engine keeps only a small reference (store, key, size, SHA-256). At the due time the dispatcher reads the body back, checks size and hash, and publishes exactly the bytes that were scheduled. Providers and the gateway API are unchanged; with no store configured nothing changes. Design: [ADR 013](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/adr/013-scheduled-body-storage.md); full guide: [docs/scheduling-body-storage.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/scheduling-body-storage.md).
+
+| Type | Package | Register |
+| --- | --- | --- |
+| `server-storage` (a directory or mounted volume) | `PolyTransit.Scheduling.BodyStore.FileSystem` | `AddFileSystemBodyStore(o => o.Path = ...)` |
+| `azure-blob` | `PolyTransit.Scheduling.BodyStore.Azure` | `AddAzureBlobBodyStore(o => ...)` (`ServiceUri` + managed identity, or a connection string) |
+| `aws-s3` (and S3-compatible) | `PolyTransit.Scheduling.BodyStore.Aws` | `AddAwsS3BodyStore(o => ...)` (standard AWS credentials; `ServiceUrl` for compatible servers) |
+
+- **Register the same store in every process that schedules or dispatches** (your service, `Scheduler.Worker`, Hangfire server, Quartz node, gateway). A missing, changed or unconfigured body fails the dispatch (retried, then `failed`); it is never published wrong.
+- **Limits:** `MaxBodyBytes` (default unlimited) refuses a larger message with `ScheduleBodyTooLargeException` (gateway: `413 body_too_large`). The gateway also limits each request with `Gateway:MaxBodyBytes` (1 MiB).
+- **Gateway configuration:** `Scheduling__BodyStore__Type=inline|server-storage|azure-blob|aws-s3` plus `Path`, `Azure__*` or `Aws__*`, `InlineMaxBytes`, `MaxBodyBytes`.
+- **Cleanup:** cancelling a schedule deletes its body at once. The opt-in sweeper (`AddScheduledBodySweeper`, gateway `Scheduling__BodyStore__Sweeper__Enabled=true`) removes bodies of dispatched and cancelled schedules, and of schedules the engine no longer knows after a longer grace period. Run it against the same scheduling database and store as the schedulers.
+- **Health and metrics:** a configured store is part of the gateway's `/health/ready` (`AddScheduledBodyStoreCheck()` in your own service). Metrics on the `PolyTransit.Scheduling` meter: `polytransit.scheduling.body_store.operations|duration|bytes|swept`.
+- **Directory deployment:** durable and shared by every process (Linux directory with the service account as owner; Windows directory with Modify rights; Docker volume, see `docker compose --profile bodystore up`; Kubernetes `ReadWriteMany` PVC with `fsGroup`).
