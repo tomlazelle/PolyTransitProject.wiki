@@ -49,3 +49,17 @@ o.UseOutbox(b => b.UsePostgres(cs, createSchema: false, scope: "orders"), x => x
 * Health: `AddOutboxDispatcherCheck()`. Metrics: meter `PolyTransit.Outbox` (published, retried, poisoned, claims_lost, round_errors).
 * Use separate database credentials: the application inserts, the worker selects/updates/deletes with no DDL. No HTTP enqueue API exists, by design.
 * Details: [docs/outbox.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox.md).
+
+## SQL Server provider (PT-713)
+
+```csharp
+o.UseOutbox(b => b.UseSqlServer(connectionString, createSchema: false, scope: "orders"));   // package PolyTransit.Outbox.SqlServer
+await outbox.EnqueueAsync(sqlTransaction, new OrderSubmitted(orderId, total, now));         // same IMessageOutbox as PostgreSQL
+```
+
+* Pass the `SqlTransaction` of the connection that holds your business writes (EF Core: `(SqlTransaction)efTx.GetDbTransaction()`).
+* **All times are UTC** (`SYSUTCDATETIME()`).
+* Schema: [outbox-sqlserver.sql](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox-sqlserver.sql), idempotent; use it as a migration with `createSchema: false`.
+* Claims use `UPDLOCK, READPAST`; ordered writers serialize with `sp_getapplock`. A dispatcher round waits up to 1 s for a writer's open transaction holding an earlier row of the same ordering key, then yields nothing and retries on the next poll: keep transactions that write ordered messages short.
+* Contract, endpoint and ordering key are limited to 400 characters (scope 200); longer values are rejected, never cut. The database-name guard needs `Initial Catalog`.
+* Passes the shared conformance suite on a SQL Server container. Details: [docs/outbox.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox.md).
