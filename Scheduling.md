@@ -2,7 +2,7 @@
 
 Deliver an event or command **later**, at a UTC instant. Design and decisions: [ADR 008](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/adr/008-scheduling-abstraction.md). Epic: [#65](https://github.com/tomlazelle/PolyTransitProject/issues/65).
 
-**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) the Hangfire provider (PT-612) the Quartz.NET provider (PT-613) and the HTTP gateway (PT-614) are available, and the Python abstraction and test fake (PT-620) the Python gateway client for the native scheduler (PT-621), Hangfire (PT-622) and Quartz (PT-623), and the TypeScript abstraction and test fake (PT-630). The TypeScript gateway providers, then the Go client, follow in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
+**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) the Hangfire provider (PT-612) the Quartz.NET provider (PT-613) and the HTTP gateway (PT-614) are available, and the Python abstraction and test fake (PT-620) the Python gateway client for the native scheduler (PT-621), Hangfire (PT-622) and Quartz (PT-623), and the TypeScript abstraction and test fake (PT-630). The TypeScript native scheduler client (PT-631) is available; Hangfire and Quartz for TypeScript, then the Go client, follow in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
 
 Scheduling controls the **first** delivery. It is separate from the consumer retry queues (`<queue>._retry.<ms>`), and ordinary publish/consume services do not run a scheduler.
 
@@ -114,6 +114,23 @@ await scheduler.close();                                   // refuses new calls,
 Same rules as .NET and Python. The due time is a `Date` (an absolute instant); strings, numbers and invalid dates are a `TypeError`. The payload is validated against its contract before the provider is called (`ContractValidationError`), and `NaN`/`Infinity`/`bigint` are refused rather than silently becoming `null`. The same key with different content throws `ScheduleConflictError`; an unsupported operation throws `SchedulerCapabilityError`; a backend outage throws `SchedulerUnavailableError` (`maybeApplied` says whether the request may have taken effect). Every call takes an `AbortSignal`: aborting before the request is sent changes nothing, aborting a write already sent leaves the outcome unknown. `ScheduleId` is a branded string (`sch_` + 32 hex, `[A-Za-z0-9._:-]{1,128}`); the string unions are the gateway's wire values, checked against the OpenAPI file in tests.
 
 `FakeScheduleProvider` is the test double (`beginDispatch`, `completeDispatch`, `failDispatch` play the backend's worker to test the `tooLate` races). Providers implement `ScheduleProvider` and register with `registerProvider(name, factory)`. Runnable: `npm run build && node typescript/examples/scheduling-fake.mjs`.
+
+### TypeScript: native PostgreSQL scheduler (PT-631)
+
+The TypeScript SDK reaches a real backend through the gateway, so the first-party scheduler needs no Node-side database driver or worker:
+
+```ts
+import { Scheduler, createProvider } from "polytransit";
+
+const provider = createProvider("native", { baseUrl: "https://scheduling.internal", token: myToken }); // "gateway" is the same class; token may be a function (rotation)
+const scheduler = new Scheduler({ provider, registryUrl: "http://registry:5050" });   // validates locally; the gateway validates again
+scheduler.events("orders.order-cancelled:1.0");                                         // events("...", { validate: false }): only the gateway validates, no registry needed
+await scheduler.start();                                                                // reads GET /v1/capabilities, refuses an API version other than 1
+```
+
+Run the gateway with `Gateway:Backend=postgres` (and its dispatcher, `Gateway:Dispatch=true` or a separate worker). Gateway answers map to the same types as the fake and as Python: `202/200` to `created/alreadyExists`, `409 idempotency_conflict` to `ScheduleConflictError`, `422 contract_invalid` to `ContractValidationError`, `409 too_late` to `tooLate`, `404 not_found` to `notFound`/`undefined`, `401/403` to `SchedulerAuthError`, `501` to `SchedulerCapabilityError`, `400/413/422 contract_not_served` to `ScheduleRejectedError`, and an unreachable, slow or failing gateway to `SchedulerUnavailableError`. Its `maybeApplied` is false only when the request provably never took effect (connection refused, or the gateway said it failed first); after a timeout or lost response to a write it is true, and a create is then safe to repeat only with an `idempotencyKey`. A 404 without the gateway's own `not_found` body (a wrong `baseUrl`, a proxy) is an error, never "unknown schedule". `timeoutMs` (default 10 s) bounds each request; the caller's `AbortSignal` surfaces as an `AbortError`. Tokens are never put in an error message.
+
+Tested against a real gateway (`test/scheduling-live.test.ts`): idempotency, status, reschedule, cancel, delivery through RabbitMQ with the scheduled message id, a late schedule, a lost-response retry, a gateway restart before the due time, and a broker outage across the due time (delivered after the broker returns). Runnable: `typescript/examples/scheduling-gateway.mjs`.
 
 ## Rules
 
