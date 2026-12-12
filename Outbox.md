@@ -63,3 +63,14 @@ await outbox.EnqueueAsync(sqlTransaction, new OrderSubmitted(orderId, total, now
 * Claims use `UPDLOCK, READPAST`; ordered writers serialize with `sp_getapplock`. A dispatcher round waits up to 1 s for a writer's open transaction holding an earlier row of the same ordering key, then yields nothing and retries on the next poll: keep transactions that write ordered messages short.
 * Contract, endpoint and ordering key are limited to 400 characters (scope 200); longer values are rejected, never cut. The database-name guard needs `Initial Catalog`.
 * Passes the shared conformance suite on a SQL Server container. Details: [docs/outbox.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox.md).
+
+## MongoDB provider (PT-714)
+
+Package `PolyTransit.Outbox.MongoDb`: `UseOutbox(b => b.UseMongoDb(connectionString | client, "database", scope: ...))`. Enqueue with an `IClientSessionHandle` that has an active transaction (`WithTransactionAsync`); the same `IMessageOutbox` as the other providers.
+
+- Requires a **replica set or sharded cluster** (multi-document transactions). The host fails to start otherwise; there is no non-transactional fallback.
+- Claims are atomic `findOneAndUpdate` operations with server-clock (UTC) leases and token fencing.
+- Writers of the same ordering key conflict (`TransientTransactionError`) instead of waiting, so use `WithTransactionAsync`, which retries.
+- Script: `docs/outbox-mongodb.js`. Passes the shared conformance suite (the "other database" check is waived because a transaction belongs to the deployment).
+
+See [docs/outbox.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox.md).
