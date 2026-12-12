@@ -18,3 +18,14 @@ await outbox.EnqueueAsync(tx, new OrderSubmitted(...));    // IMessageOutbox; tx
 * Guarantees and provider rules: [ADR 014](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/adr/014-outbox-storage-providers.md).
 
 Upgrading PostgreSQL adds an `owner` column; if the app role does not own the table, run [outbox-postgres.sql](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox-postgres.sql) as a migration and pass `createSchema: false`.
+
+## PostgreSQL provider (PT-711)
+
+```csharp
+o.UseOutbox(b => b.UsePostgres(connectionString, createSchema: false, scope: "orders"));
+o.UseOutbox(b => b.UsePostgres(existingNpgsqlDataSource));   // reuse your pool; the outbox keeps its own registration
+```
+
+* `UseOutboxPostgres` and `IPostgresOutbox` still work (same thing underneath).
+* Production: apply [outbox-postgres.sql](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox-postgres.sql) as a migration and pass `createSchema: false`; the app role then needs no DDL rights.
+* Raw Npgsql and EF Core (`GetDbTransaction()`) examples, and the kept guarantees (SKIP LOCKED claims, token fencing, redelivery with the same message id), are in [docs/outbox.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox.md).
