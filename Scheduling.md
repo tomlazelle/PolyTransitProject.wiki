@@ -2,7 +2,7 @@
 
 Deliver an event or command **later**, at a UTC instant. Design and decisions: [ADR 008](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/adr/008-scheduling-abstraction.md). Epic: [#65](https://github.com/tomlazelle/PolyTransitProject/issues/65).
 
-**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) the Hangfire provider (PT-612) the Quartz.NET provider (PT-613) and the HTTP gateway (PT-614) are available, and the Python abstraction and test fake (PT-620) the Python gateway client for the native scheduler (PT-621), Hangfire (PT-622) and Quartz (PT-623), and the TypeScript abstraction and test fake (PT-630). The TypeScript native scheduler client (PT-631) is available; Hangfire and Quartz for TypeScript, then the Go client, follow in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
+**Status:** the .NET abstraction, a test fake (PT-610) and the first-party PostgreSQL scheduler (PT-611) the Hangfire provider (PT-612) the Quartz.NET provider (PT-613) and the HTTP gateway (PT-614) are available, and the Python abstraction and test fake (PT-620) the Python gateway client for the native scheduler (PT-621), Hangfire (PT-622) and Quartz (PT-623), and the TypeScript abstraction and test fake (PT-630). The TypeScript native scheduler client (PT-631) is available; Hangfire for TypeScript (PT-632) is available; Quartz for TypeScript, then the Go client, follow in the epic's child stories. Until a provider is registered, `IMessageScheduler` does not resolve; scheduling never falls back to an immediate publish.
 
 Scheduling controls the **first** delivery. It is separate from the consumer retry queues (`<queue>._retry.<ms>`), and ordinary publish/consume services do not run a scheduler.
 
@@ -131,6 +131,18 @@ await scheduler.start();                                                        
 Run the gateway with `Gateway:Backend=postgres` (and its dispatcher, `Gateway:Dispatch=true` or a separate worker). Gateway answers map to the same types as the fake and as Python: `202/200` to `created/alreadyExists`, `409 idempotency_conflict` to `ScheduleConflictError`, `422 contract_invalid` to `ContractValidationError`, `409 too_late` to `tooLate`, `404 not_found` to `notFound`/`undefined`, `401/403` to `SchedulerAuthError`, `501` to `SchedulerCapabilityError`, `400/413/422 contract_not_served` to `ScheduleRejectedError`, and an unreachable, slow or failing gateway to `SchedulerUnavailableError`. Its `maybeApplied` is false only when the request provably never took effect (connection refused, or the gateway said it failed first); after a timeout or lost response to a write it is true, and a create is then safe to repeat only with an `idempotencyKey`. A 404 without the gateway's own `not_found` body (a wrong `baseUrl`, a proxy) is an error, never "unknown schedule". `timeoutMs` (default 10 s) bounds each request; the caller's `AbortSignal` surfaces as an `AbortError`. Tokens are never put in an error message.
 
 Tested against a real gateway (`test/scheduling-live.test.ts`): idempotency, status, reschedule, cancel, delivery through RabbitMQ with the scheduled message id, a late schedule, a lost-response retry, a gateway restart before the due time, and a broker outage across the due time (delivered after the broker returns). Runnable: `typescript/examples/scheduling-gateway.mjs`.
+
+### TypeScript: Hangfire (PT-632)
+
+No Hangfire or .NET runtime in the Node service: run the gateway with `Gateway:Backend=hangfire` next to your existing Hangfire server and storage, then:
+
+```ts
+const scheduler = new Scheduler({ provider: createProvider("hangfire", { baseUrl: "https://scheduling.internal", token: myToken }), registryUrl: "http://registry:5050" });
+```
+
+`"hangfire"`, `"native"` and `"gateway"` are the same client; the name documents which backend you expect and `scheduler.capabilities.provider` reports what the gateway actually runs. Hangfire's rules apply (ADR 010): a due time is rounded up to the next second, cancel and reschedule use Hangfire's atomic state change (`tooLate` when the server already took the job). After a timeout (`SchedulerUnavailableError.maybeApplied`) repeat the create with the same `idempotencyKey` and you get `alreadyExists` with the original id and message id. The owner (JWT `tenant`, else `sub`) is the gateway's, so another identity cannot see or change the schedule.
+
+Tested live (`POLYTRANSIT_GATEWAY_BACKEND=hangfire`, `POLYTRANSIT_SCHEDULING_PROVIDER=hangfire`, `test/scheduling-live.test.ts`): TypeScript client, gateway, Hangfire on PostgreSQL, RabbitMQ and a consumer, including a lost-response retry, a gateway restart and a broker outage.
 
 ## Rules
 
