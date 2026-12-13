@@ -90,3 +90,7 @@ The Python SDK has the same transport split as .NET: `Messaging` owns validation
 ## TypeScript
 
 The TypeScript SDK has the same transport split. `new Messaging({ amqpUrl })` builds the RabbitMQ adapter as before; `new Messaging({ transport })` uses any adapter. Unsupported capabilities throw `UnsupportedTransportCapabilityError` when declared, and `InMemoryTransport` is a broker-free test double. See `docs/transports.md` in the repository.
+
+## Go
+
+The Go SDK has the same transport split. `polytransit.New(Config{AMQPURL})` builds the RabbitMQ adapter as before; `Config{Transport: t}` uses any adapter. Unsupported capabilities return an `UnsupportedCapabilityError` when declared, and `InMemoryTransport` is a broker-free test double. See `docs/transports.md` in the repository.
