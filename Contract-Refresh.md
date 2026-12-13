@@ -82,8 +82,23 @@ A refresh returns an outcome instead of throwing for registry problems.
 Every refresh is logged (information for `loaded`/`unchanged`, warning for `notFound`/`unavailable`, error for the rest) and counted:
 
 * .NET: meter `PolyTransit.Client`, counter `polytransit.contract.refresh`, tags `outcome` and `contract`.
-* Python: `Messaging.refresh_stats`; TypeScript: `Messaging.refreshStats` (counts per outcome since the object was created), plus the
-  logger.
+* Python: `Messaging.refresh_stats`; TypeScript: `Messaging.refreshStats`; Go: `Messaging.RefreshStats()` (counts per outcome since the object was created), plus the
+  logger (Go: structured `contract refresh` records with `contract`, `outcome` and `reason`).
+
+## Go
+
+Go has the refresh rules and the manual API; registry notifications, accepted versions and the periodic timer are separate stories
+(#142 and later).
+
+```go
+res, err := m.RefreshContract(ctx, polytransit.ContractIdentity{Name: "shop.order", Version: "1.1"}) // err: not configured or no RegistryURL
+all, err := m.ReconcileContracts(ctx)                                                                   // every validated contract
+fmt.Println(res.Outcome, res.Reason, m.RefreshStats())
+```
+
+A registry problem is an outcome in the result, never an error, and on any outcome other than `loaded` the loaded set is unchanged.
+Concurrent refreshes of one contract share a single fetch. Handlers and consumers keep the contract they started with, because a
+loaded version is never modified. Startup uses the same decision, so a contract with a bad hash or schema fails `Start` too.
 
 ## Restarts and downtime
 
