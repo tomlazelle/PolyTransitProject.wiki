@@ -70,3 +70,15 @@ The AWS transport also carries point-to-point commands. A command to endpoint `b
 - Settlement, visibility extension and parking are the same as for events. FIFO and request/reply are not supported.
 
 See [docs/aws-sns-sqs.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/aws-sns-sqs.md).
+
+## AWS SNS/SQS reliability (PT-808)
+
+- **Two counters, no conflict:** PolyTransit's retry count (`x-retry-count`) governs handler failures, each retry being a fresh delayed copy (whole seconds, at most 15 minutes). SQS's receive count with the redrive policy (`MaxReceiveCount`, default 10) governs infrastructure failures: a message is released after a 1 second pause and moved to the parking queue after that many receives. Both end in the parking queue; nothing is dropped silently.
+- **Parking queue:** `fault`, `invalid` and `unrecognized` messages carry a reason attribute and the diagnostic headers (`x-error-*` / `x-invalid-*`, UTC). Messages moved by SQS redrive arrive with the original body and headers but no reason; telling more apart needs your logs or admin tooling.
+- **Visibility:** extended while a handler runs; if an extension fails or `MaxVisibilityExtension` is exceeded, the message is delivered again with the same id, so use the inbox for duplicates.
+- **Replay:** send the parked body and headers (minus `x-retry-*`, `x-error-*`, `x-invalid-*`) to the *same queue* (never the topic) with the same `x-message-id`, then delete the parked copy; the guide has a script.
+- **Monitoring:** `polytransit.aws.parking_depth{queue}` gauge (`ParkingDepthInterval`, needs `sqs:GetQueueAttributes` on parking queues), CloudWatch backlog and age, `IsConnected` health.
+- **IAM:** least-privilege JSON in the guide; scope to the `pt-` prefix, keep `CreateIfMissing` rights out of production identities.
+- **Excluded:** FIFO, native scheduling, request/response, broker-level unroutable detection.
+
+See [docs/aws-sns-sqs.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/aws-sns-sqs.md).
