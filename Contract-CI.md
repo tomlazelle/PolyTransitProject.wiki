@@ -81,3 +81,10 @@ jobs:
 
 To check against a long-lived shared registry instead, set `POLYTRANSIT_REGISTRY_URL` and run `compatibility` (read-only) on
 pull requests, then `publish` on merge to your main branch, followed by `verify`. The full workflow, with credentials, is [Contract Lifecycle](Contract-Lifecycle).
+
+## Troubleshooting the publication workflow
+
+* **A run fails in 0 s with no jobs listed**: GitHub could not parse the workflow file ("workflow file issue"). The `workflows` job in `ci.yml` runs actionlint on every pull request, so this is caught before merge; run `actionlint` locally to see the same messages. Quote any step `name` or `echo` text that contains `: `.
+* **No registry configured** (no `POLYTRANSIT_REGISTRY_URL` variable): on `main` the `not-configured` job prints a notice and nothing is published. Pushes that do not touch `contracts/` never start the workflow.
+* **URL set, token missing**: the publish job fails first with "Registry token missing", naming the secret and the `contract-registry` environment.
+* **Manual run on a branch**: the `branch-skipped` job explains that only `main` publishes.
