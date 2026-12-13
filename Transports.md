@@ -8,3 +8,9 @@ PolyTransit keeps the broker behind a small provider-neutral contract (ADR 015).
 - **Conformance:** a shared suite every adapter must pass (`docs/transport-conformance.md`).
 
 See [docs/transports.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/transports.md).
+
+## Conformance suite (PT-802)
+
+`PolyTransit.Transport.Conformance` is a reusable test library: a provider subclasses `TransportConformanceTests` and supplies an `ITransportHarness` for its broker. It checks capability honesty, event fan-out and header fidelity, competing workers, command routing, publish outcomes (including unknown), every settlement disposition, shutdown redelivery, concurrency, provisioning modes, connection recovery and outbox dispatch through the abstract transport. RabbitMQ passes all 22 scenarios against a real broker; Azure and AWS adapters reuse it with their own harness.
+
+See [docs/transport-conformance.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/transport-conformance.md).
