@@ -74,3 +74,15 @@ Package `PolyTransit.Outbox.MongoDb`: `UseOutbox(b => b.UseMongoDb(connectionStr
 - Script: `docs/outbox-mongodb.js`. Passes the shared conformance suite (the "other database" check is waived because a transaction belongs to the deployment).
 
 See [docs/outbox.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox.md).
+
+## RavenDB provider (PT-715)
+
+Package `PolyTransit.Outbox.RavenDb`: `UseOutbox(b => b.UseRavenDb(documentStore, scope: ...))`. Enqueue with your `IAsyncDocumentSession`; the message commits with the business documents in that session's `SaveChangesAsync` (one session, one database; sessions for another database are refused).
+
+- Single-node and cluster-wide sessions both work; pass `clusterWide: true` when your writers use cluster-wide sessions.
+- Claims use change-vector optimistic concurrency plus a claim token.
+- Writers of the same ordering key conflict at `SaveChangesAsync`; retry the unit of work. Order comes from the key state document, never identities/HiLo.
+- Times are UTC from the dispatcher process clock; keep dispatcher clocks synchronized.
+- Scope names must differ by more than case.
+
+See [docs/outbox.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox.md).
