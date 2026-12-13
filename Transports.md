@@ -1,6 +1,6 @@
 # Transports
 
-PolyTransit keeps the broker behind a small provider-neutral contract (ADR 015). Each broker is its own isolated package (`PolyTransit.RabbitMQ` today; Azure Service Bus events and commands today; AWS SNS/SQS planned); no provider references another or a broker SDK it does not own.
+PolyTransit keeps the broker behind a small provider-neutral contract (ADR 015). Each broker is its own isolated package (`PolyTransit.RabbitMQ` today; Azure Service Bus events and commands, and AWS SNS/SQS events today); no provider references another or a broker SDK it does not own.
 
 - **Capabilities** (`ITransportCapabilities`): events, consuming, commands, request/reply, event route provisioning, delayed delivery, unroutable detection, resource creation, pre-provisioned resources. Using one the transport lacks fails deterministically (at startup, or at the call) and never degrades silently.
 - **Publish outcomes:** not sent, accepted, rejected, unroutable, unknown. Accepted means the broker took responsibility, not that anyone processed it; no exactly-once claim.
@@ -45,3 +45,16 @@ See [docs/azure-service-bus.md](https://github.com/tomlazelle/PolyTransitProject
 - Native Azure scheduled messages are not the scheduling API.
 
 See [docs/azure-service-bus.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/azure-service-bus.md).
+
+## AWS SNS/SQS events (PT-806)
+
+`PolyTransit.AwsSnsSqs` is an isolated package: one SNS topic per event contract and one SQS Standard queue per application and contract, subscribed with **raw message delivery**, so the queue message body is the canonical envelope. Workers of one application compete on its queue; each application has its own queue and so its own copy.
+
+- **Headers:** all PolyTransit headers travel in one message attribute (`polytransit-headers`), because AWS allows only ten. The canonical id is `x-message-id`; SNS and SQS ids are provider ids and are never used for deduplication.
+- **Names:** `.` / `/` / `_` are escaped (`_p`, `_s`, `_u`) so two contracts never collide, behind a prefix (default `pt-`). Queue `pt-billing__orders_porder-submitted`, parking queue `...__dlq`.
+- **Provisioning:** `VerifyExisting` (default) checks the topic, queue, parking queue and subscription (raw delivery on) at startup; `CreateIfMissing` creates them with the queue policy that lets only that topic send.
+- **Receiving:** long polling, visibility extended while a handler runs (SQS has no lock renewal), retry as a delayed copy (whole seconds, at most 15 minutes), `Fault`/`Invalid` and foreign messages written to the parking queue with a reason.
+- **Capabilities:** events and consuming only. Commands, request/reply, FIFO and scheduling are not supported.
+- **Tests:** conformance suite plus AWS tests against LocalStack 4.4 (the last community image that starts without an account token); a real-AWS smoke test is gated on `POLYTRANSIT_AWS_SMOKE=1`.
+
+See [docs/aws-sns-sqs.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/aws-sns-sqs.md).
