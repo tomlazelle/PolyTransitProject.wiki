@@ -35,3 +35,13 @@ The Azure transport also carries point-to-point commands. A command to endpoint 
 - **Settlement:** same as events (retry/defer by scheduled copy, dead-letter reasons `fault`/`invalid`, abandon on shutdown). Request/response is still unsupported.
 
 See [docs/azure-service-bus.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/azure-service-bus.md).
+
+## Azure Service Bus reliability (PT-805)
+
+- **Two counters, no conflict:** PolyTransit's retry count (`x-retry-count`) governs handler failures, each retry being a fresh scheduled copy. The broker's max delivery count governs infrastructure failures (crash, lost lock, an exception escaping the handler): the message is abandoned after a 1 second pause and dead-lettered with reason `MaxDeliveryCountExceeded`. Both end in a dead-letter queue; nothing is dropped silently.
+- **Dead-letter queue:** `fault` and `invalid` messages keep their `x-message-id`, correlation, body and diagnostic properties (`x-error-*` / `x-invalid-*`, UTC). Replay to the same entity with the same message id and without the retry/failure properties; the inbox suppresses a message that was in fact processed.
+- **Locks:** renewed while a handler runs; a lost lock redelivers the same message id, so use the inbox for duplicate suppression.
+- **Operations:** alert on dead-letter depth and `lock_lost`; give identities Data Sender and Data Receiver on their own entities (a retry is a send); migrate topology by creating new, switching, draining, then deleting.
+- Native Azure scheduled messages are not the scheduling API.
+
+See [docs/azure-service-bus.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/azure-service-bus.md).
