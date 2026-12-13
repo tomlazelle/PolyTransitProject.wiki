@@ -1,6 +1,6 @@
 # Transports
 
-PolyTransit keeps the broker behind a small provider-neutral contract (ADR 015). Each broker is its own isolated package (`PolyTransit.RabbitMQ` today; Azure Service Bus events and commands, and AWS SNS/SQS events today); no provider references another or a broker SDK it does not own.
+PolyTransit keeps the broker behind a small provider-neutral contract (ADR 015). Each broker is its own isolated package (`PolyTransit.RabbitMQ` today; Azure Service Bus events and commands, and AWS SNS/SQS events and commands today); no provider references another or a broker SDK it does not own.
 
 - **Capabilities** (`ITransportCapabilities`): events, consuming, commands, request/reply, event route provisioning, delayed delivery, unroutable detection, resource creation, pre-provisioned resources. Using one the transport lacks fails deterministically (at startup, or at the call) and never degrades silently.
 - **Publish outcomes:** not sent, accepted, rejected, unroutable, unknown. Accepted means the broker took responsibility, not that anyone processed it; no exactly-once claim.
@@ -56,5 +56,17 @@ See [docs/azure-service-bus.md](https://github.com/tomlazelle/PolyTransitProject
 - **Receiving:** long polling, visibility extended while a handler runs (SQS has no lock renewal), retry as a delayed copy (whole seconds, at most 15 minutes), `Fault`/`Invalid` and foreign messages written to the parking queue with a reason.
 - **Capabilities:** events and consuming only. Commands, request/reply, FIFO and scheduling are not supported.
 - **Tests:** conformance suite plus AWS tests against LocalStack 4.4 (the last community image that starts without an account token); a real-AWS smoke test is gated on `POLYTRANSIT_AWS_SMOKE=1`.
+
+See [docs/aws-sns-sqs.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/aws-sns-sqs.md).
+
+## AWS SQS commands (PT-807)
+
+The AWS transport also carries point-to-point commands. A command to endpoint `billing` goes straight to the SQS Standard queue `pt-billing__<contract>__cmd` by `SendMessage`; **SNS is never involved**, so a command can never be fanned out or published as an event. The workers of `billing` compete on it.
+
+- **Missing endpoint:** SQS refuses the queue lookup, reported as `EndpointNotFoundException` (unroutable) naming the queue. Once the queue exists, a send is accepted whether or not a worker runs.
+- **Who creates the queue:** the receiving application at startup (`VerifyExisting` fails naming it; `CreateIfMissing` creates it and its parking queue). Senders need only `sqs:GetQueueUrl` and `sqs:SendMessage`.
+- **Cross-account:** `CommandQueueOwnerAccountId` addresses another account's endpoints (the queue policy must allow `sqs:GetQueueUrl` and `sqs:SendMessage`); it applies to every command the application sends.
+- **At-least-once:** each delivery goes to one worker, but SQS Standard can deliver a command more than once with the same `x-message-id`. There is no exactly-once processing; use the inbox or idempotent handlers.
+- Settlement, visibility extension and parking are the same as for events. FIFO and request/reply are not supported.
 
 See [docs/aws-sns-sqs.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/aws-sns-sqs.md).
