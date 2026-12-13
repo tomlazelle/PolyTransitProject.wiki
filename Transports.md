@@ -82,3 +82,7 @@ See [docs/aws-sns-sqs.md](https://github.com/tomlazelle/PolyTransitProject/blob/
 - **Excluded:** FIFO, native scheduling, request/response, broker-level unroutable detection.
 
 See [docs/aws-sns-sqs.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/aws-sns-sqs.md).
+
+## Python
+
+The Python SDK has the same transport split as .NET: `Messaging` owns validation, envelopes, retry policy, the inbox and handler dispatch, and an adapter owns the broker. `Messaging(..., amqp_url=...)` builds the RabbitMQ adapter as before. `Messaging(..., transport=my_transport)` uses any adapter. Capabilities are checked when you declare a contract, and `InMemoryTransport` is a broker-free test double. The full guide is in `docs/transports.md` in the repository.
