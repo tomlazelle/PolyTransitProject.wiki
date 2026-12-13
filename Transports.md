@@ -1,6 +1,6 @@
 # Transports
 
-PolyTransit keeps the broker behind a small provider-neutral contract (ADR 015). Each broker is its own isolated package (`PolyTransit.RabbitMQ` today; Azure Service Bus events today; AWS SNS/SQS planned); no provider references another or a broker SDK it does not own.
+PolyTransit keeps the broker behind a small provider-neutral contract (ADR 015). Each broker is its own isolated package (`PolyTransit.RabbitMQ` today; Azure Service Bus events and commands today; AWS SNS/SQS planned); no provider references another or a broker SDK it does not own.
 
 - **Capabilities** (`ITransportCapabilities`): events, consuming, commands, request/reply, event route provisioning, delayed delivery, unroutable detection, resource creation, pre-provisioned resources. Using one the transport lacks fails deterministically (at startup, or at the call) and never degrades silently.
 - **Publish outcomes:** not sent, accepted, rejected, unroutable, unknown. Accepted means the broker took responsibility, not that anyone processed it; no exactly-once claim.
@@ -25,3 +25,13 @@ See [docs/transport-conformance.md](https://github.com/tomlazelle/PolyTransitPro
 - **Tests:** passes the shared conformance suite against the Service Bus emulator; an optional real-namespace suite runs when `POLYTRANSIT_ASB_CONNECTION_STRING` is set.
 
 See [docs/azure-service-bus.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/azure-service-bus.md) and ADR 016.
+
+## Azure Service Bus commands (PT-804)
+
+The Azure transport also carries point-to-point commands. A command to endpoint `billing` goes to the queue `billing/<contract>._command` (the `/` keeps endpoint and contract unambiguous); the workers of `billing` compete on it, so each command is handled once.
+
+- **Missing endpoint:** Service Bus refuses a send to a queue that does not exist, reported as `EndpointNotFoundException` (unroutable); the Azure counterpart of RabbitMQ's returned mandatory publish. Once the queue exists, a send is accepted whether or not a worker is running.
+- **Who creates the queue:** the receiving application at startup (`VerifyExisting` fails naming it; `CreateIfMissing` creates it). Senders need only Send rights and never create queues.
+- **Settlement:** same as events (retry/defer by scheduled copy, dead-letter reasons `fault`/`invalid`, abandon on shutdown). Request/response is still unsupported.
+
+See [docs/azure-service-bus.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/azure-service-bus.md).
