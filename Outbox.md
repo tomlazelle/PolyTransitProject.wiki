@@ -86,3 +86,17 @@ Package `PolyTransit.Outbox.RavenDb`: `UseOutbox(b => b.UseRavenDb(documentStore
 - Scope names must differ by more than case.
 
 See [docs/outbox.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox.md).
+
+## Python and TypeScript
+
+Python ([guide](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox-python.md)) and TypeScript ([guide](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox-typescript.md)) have a PostgreSQL outbox on the **same `polytransit_outbox` table and versioned stored functions** as .NET, separated by a mandatory non-empty scope.
+
+```ts
+const writer = new PostgresOutboxWriter("orders", messaging);   // after await messaging.loadContracts()
+await client.query("BEGIN");                                     // your pg client, not a Pool
+await writer.enqueueEvent(client, "orders.order-submitted", payload);
+await client.query("COMMIT");
+// worker: new OutboxDispatcher(new PostgresOutboxStore("orders", pool), transport).start()
+```
+
+At-least-once, same message id on a retry; validation against the registry is mandatory; broker outages are not charged against `maxAttempts`; neither SDK writes ordering keys. Never share a scope name between services of different SDKs.
