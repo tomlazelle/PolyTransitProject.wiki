@@ -9,8 +9,9 @@ look at those queues and send messages back, without using the RabbitMQ manageme
 | .NET | `dotnet tool install PolyTransit.Admin` → `polytransit-admin`; library: `PolyTransit.RabbitMQ.Admin.FailedMessageAdmin` |
 | Python | `polytransit-admin` (installed with the package); library: `polytransit.admin` |
 | TypeScript | `polytransit-admin` (installed with the package); library: `polytransit/admin` |
+| Go | `go install github.com/tomlazelle/PolyTransitProject/go/cmd/polytransit-admin@latest`; library: `polytransit.InspectFailed` and `polytransit.ReplayFailed` |
 
-All three behave identically and can replay messages written by any SDK.
+All four behave identically and can replay messages written by any SDK.
 
 ## Inspect
 
