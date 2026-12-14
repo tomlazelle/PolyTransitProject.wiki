@@ -95,7 +95,7 @@ The TypeScript SDK has the same transport split. `new Messaging({ amqpUrl })` bu
 
 The Go SDK has the same transport split. `polytransit.New(Config{AMQPURL})` builds the RabbitMQ adapter as before; `Config{Transport: t}` uses any adapter. Unsupported capabilities return an `UnsupportedCapabilityError` when declared, and `InMemoryTransport` is a broker-free test double. See `docs/transports.md` in the repository.
 
-## Python: Azure Service Bus events (PT-930)
+## Python: Azure Service Bus events and commands (PT-930, PT-931)
 
 `pip install "polytransit[azure]"`, then pass the adapter as the transport. Same topic and subscription names and wire format as the .NET adapter, so Python and .NET services interoperate.
 
@@ -106,4 +106,4 @@ transport = AzureServiceBusTransport("billing", AzureServiceBusOptions(connectio
 m = Messaging("billing", transport=transport, registry_url="https://registry.example.com")
 ```
 
-`VERIFY_EXISTING` (default, no admin rights) or `CREATE_IF_MISSING`; events only (commands, request/reply and notifications fail explicitly). Details: [azure-service-bus-python.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/azure-service-bus-python.md).
+`VERIFY_EXISTING` (default, no admin rights) or `CREATE_IF_MISSING`; events and commands (request/reply and notifications fail explicitly). A command goes to the queue `<endpoint>/<contract>._command`; the receiving application verifies or creates it, and a send to a missing queue raises `EndpointNotFoundError`. Details: [azure-service-bus-python.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/azure-service-bus-python.md).
