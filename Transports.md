@@ -107,3 +107,7 @@ m = Messaging("billing", transport=transport, registry_url="https://registry.exa
 ```
 
 `VERIFY_EXISTING` (default, no admin rights) or `CREATE_IF_MISSING`; events and commands (request/reply and notifications fail explicitly). A command goes to the queue `<endpoint>/<contract>._command`; the receiving application verifies or creates it, and a send to a missing queue raises `EndpointNotFoundError`. Details: [azure-service-bus-python.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/azure-service-bus-python.md).
+
+### Python Azure reliability (PT-932)
+
+Settlement follows the .NET mapping: `Retry`/`Defer` schedule a copy (`Defer` spends no attempt), `Fault`/`Invalid` dead-letter (diagnostics in the description), `Discard` parks nothing; an escaping failure is abandoned until the broker's delivery limit dead-letters it as `MaxDeliveryCountExceeded`. Locks are renewed while a handler runs; a lost lock redelivers with the same message id (use the inbox). `transport.stats` exposes counters. The Python outbox dispatches through the adapter. Details: [azure-service-bus-python.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/azure-service-bus-python.md#reliability-how-settlement-maps-to-service-bus).
