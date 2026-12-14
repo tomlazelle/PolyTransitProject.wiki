@@ -111,3 +111,15 @@ m = Messaging("billing", transport=transport, registry_url="https://registry.exa
 ### Python Azure reliability (PT-932)
 
 Settlement follows the .NET mapping: `Retry`/`Defer` schedule a copy (`Defer` spends no attempt), `Fault`/`Invalid` dead-letter (diagnostics in the description), `Discard` parks nothing; an escaping failure is abandoned until the broker's delivery limit dead-letters it as `MaxDeliveryCountExceeded`. Locks are renewed while a handler runs; a lost lock redelivers with the same message id (use the inbox). `transport.stats` exposes counters. The Python outbox dispatches through the adapter. Details: [azure-service-bus-python.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/azure-service-bus-python.md#reliability-how-settlement-maps-to-service-bus).
+
+## Python: AWS SNS/SQS events (PT-940)
+
+`pip install "polytransit[aws]"`, then pass the adapter as the transport. Same SNS topic and SQS queue names (`pt-` prefix, escaped contract names, `__dlq` parking queue), raw message delivery and `polytransit-headers` attribute as the .NET adapter, so Python and .NET services interoperate.
+
+```python
+from polytransit.aws_sns_sqs import AwsSnsSqsOptions, AwsSnsSqsTransport
+
+transport = AwsSnsSqsTransport("billing", AwsSnsSqsOptions(region="eu-west-1"))   # credentials: the usual AWS chain
+```
+
+`VERIFY_EXISTING` (default, no admin credentials) or `CREATE_IF_MISSING`; one copy per subscribed application, competing workers per queue, visibility extension while a handler runs. Events only: commands, request/reply, notifications and FIFO fail explicitly. Tested against LocalStack; no real-cloud run is recorded. Details: [aws-sns-sqs-python.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/aws-sns-sqs-python.md).
