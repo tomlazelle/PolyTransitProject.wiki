@@ -1,12 +1,13 @@
 # Code generation (PT-404)
 
-`polytransit-contracts generate` writes model types for C#, Python and TypeScript from the contract files, so a message type
+`polytransit-contracts generate` writes model types for C#, Python, TypeScript and Go from the contract files, so a message type
 cannot drift from the contract it is published under.
 
 ```bash
 polytransit-contracts generate --language csharp     --contracts contracts --out src/Contracts --namespace MyCompany.Contracts
 polytransit-contracts generate --language python     --contracts contracts --out my_service/contracts
 polytransit-contracts generate --language typescript --contracts contracts --out src/contracts
+polytransit-contracts generate --language go         --contracts contracts --out internal/contracts --package contracts
 polytransit-contracts generate --language python     --contracts contracts --out my_service/contracts --check   # CI: fail when stale
 ```
 
@@ -25,19 +26,19 @@ polytransit-contracts generate --language python     --contracts contracts --out
 
 ## Supported schema constructs
 
-| Schema | C# | Python | TypeScript |
-| --- | --- | --- | --- |
-| `string` | `string` | `str` | `string` |
-| `string` + `format: uuid` | `Guid` | `str` | `string` |
-| `string` + `format: date-time` | `DateTimeOffset` | `str` | `string` |
-| `integer` with `minimum` and `maximum` inside the 32-bit range | `int` | `int` | `number` |
-| any other `integer` | `long` | `int` | `number` |
-| `number` | `decimal` | `float` | `number` |
-| `boolean` | `bool` | `bool` | `boolean` |
-| `string` + `enum` of strings | `enum` (member names `[JsonStringEnumMemberName]`) | `class X(str, Enum)` | union of string literals |
-| `object` with `properties` | `sealed record` | frozen `@dataclass(kw_only=True)` with `from_dict` / `to_dict` | `interface` with `readonly` properties |
-| `array` with one `items` schema | `IReadOnlyList<T>` | `list[T]` | `ReadonlyArray<T>` |
-| `"type": ["string", "null"]` (one type plus `null`) | `T?` | `T \| None` | `T \| null` |
+| Schema | C# | Python | TypeScript | Go |
+| --- | --- | --- | --- | --- |
+| `string` | `string` | `str` | `string` | `string` |
+| `string` + `format: uuid` | `Guid` | `str` | `string` | `string` |
+| `string` + `format: date-time` | `DateTimeOffset` | `str` | `string` | `string` |
+| `integer` with `minimum` and `maximum` inside the 32-bit range | `int` | `int` | `number` | `int32` |
+| any other `integer` | `long` | `int` | `number` | `int64` |
+| `number` | `decimal` | `float` | `number` | `float64` |
+| `boolean` | `bool` | `bool` | `boolean` | `bool` |
+| `string` + `enum` of strings | `enum` (member names `[JsonStringEnumMemberName]`) | `class X(str, Enum)` | union of string literals | `type X string` with typed constants |
+| `object` with `properties` | `sealed record` | frozen `@dataclass(kw_only=True)` with `from_dict` / `to_dict` | `interface` with `readonly` properties | `struct` with `json` tags |
+| `array` with one `items` schema | `IReadOnlyList<T>` | `list[T]` | `ReadonlyArray<T>` | `[]T` |
+| `"type": ["string", "null"]` (one type plus `null`) | `T?` | `T \| None` | `T \| null` | `*T` |
 
 Everything else in the right-hand column is a notation for the same wire shape:
 
@@ -56,6 +57,16 @@ Everything else in the right-hand column is a notation for the same wire shape:
   value) and, with `"additionalProperties": false`, rejects an unknown property; otherwise unknown properties are
   accepted and ignored on receipt. Python's `from_dict` raises `KeyError` for a missing required property and ignores unknown ones. A generated type does not carry unknown properties, so a message that is read and written
   again loses them.
+* **Go.** Exported structs with `json:"wire-name"` tags, in a package you name with `--package` (default `contracts`; lower-case,
+  not a Go keyword). One file per contract (`order_placed.go`; a name that would end in `_test` or a GOOS/GOARCH gets `_model`).
+  The output is `gofmt`-clean and carries the standard `// Code generated ... DO NOT EDIT.` header. Each contract has a constant
+  `<Type>Contract = "name:version"` for `Messaging.Publishes(...)` and `Consumes(...)`. Names are PascalCase of the wire name
+  (`order-ref` becomes `OrderRef`; one starting with a digit gets an `X`). **Optional or nullable means pointer** (`*string`,
+  `*[]int64`), with `omitempty` when optional, so `nil` is "not there" and a required nullable property is written as `null`. A
+  required array that is `nil` is written as `[]` (the generated `MarshalJSON`). Go's `encoding/json` cannot require a property,
+  so a missing required property decodes to the zero value: the SDK validates against the contract before publishing and on
+  receipt, which is where that is enforced. Unknown properties are ignored on decode and not written back. Enum constants are
+  `<EnumType><Value>`. A property name containing a comma, quote, backslash, backtick or control character is refused (`invalid-name`): Go's `json` tag cannot carry it. Descriptions become comments with list and heading markers removed so `gofmt` leaves them alone. Types, enum constants and contract constants of all files must be unique, since they share one package. Several versions of one contract live in one package as `OrderPlacedV1_0` and `OrderPlacedV2_0`.
 * **uuid and date-time** are real types in C# (the SDK's serializer already writes them canonically). Python and TypeScript keep
   the string exactly as it is on the wire, so a round trip never reformats a timestamp.
 * **TypeScript numbers** are IEEE doubles. An `integer` above 2^53 loses precision in JavaScript however it is typed.
@@ -94,11 +105,11 @@ or reject what it accepts. Unsupported constructs are still fully usable at runt
 [`conformance/codegen`](https://github.com/tomlazelle/PolyTransitProject/tree/main/conformance/codegen) holds the shared fixtures:
 
 * `contracts/` is a small contract folder covering every supported construct.
-* `golden/<language>/` is the generator's exact output for it. A .NET test regenerates it and fails on any difference; run with
+* `golden/<language>/` (csharp, python, typescript, go) is the generator's exact output for it. A .NET test regenerates it and fails on any difference; run with
   `POLYTRANSIT_UPDATE_GOLDEN=1` to accept an intended change.
 * `roundtrip/` holds payloads that are valid against those contracts. Each language's suite loads the golden models and proves
   they reproduce the payloads: the C# models are compiled into the .NET test project and run through the SDK serializer, the
-  Python models run `from_dict` then `to_dict`, and the TypeScript models are type-checked by the compiler (with
+  Python models run `from_dict` then `to_dict`, the Go models are `gofmt`-checked, compiled with `go vet` in a throw-away module together with every version and written back through `encoding/json`, and the TypeScript models are type-checked by the compiler (with
   `@ts-expect-error` for what must not compile) and compared with the same payloads.
 * `unsupported.json` lists schemas that must be refused, with the expected code and pointer.
 
