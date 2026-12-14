@@ -87,9 +87,9 @@ Package `PolyTransit.Outbox.RavenDb`: `UseOutbox(b => b.UseRavenDb(documentStore
 
 See [docs/outbox.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox.md).
 
-## Python and TypeScript
+## Python, TypeScript and Go
 
-Python ([guide](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox-python.md)) and TypeScript ([guide](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox-typescript.md)) have a PostgreSQL outbox on the **same `polytransit_outbox` table and versioned stored functions** as .NET, separated by a mandatory non-empty scope.
+Python ([guide](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox-python.md)) TypeScript ([guide](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox-typescript.md)) and Go ([guide](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/outbox-go.md)) have a PostgreSQL outbox on the **same `polytransit_outbox` table and versioned stored functions** as .NET, separated by a mandatory non-empty scope.
 
 ```ts
 const writer = new PostgresOutboxWriter("orders", messaging);   // after await messaging.loadContracts()
@@ -99,4 +99,12 @@ await client.query("COMMIT");
 // worker: new OutboxDispatcher(new PostgresOutboxStore("orders", pool), transport).start()
 ```
 
-At-least-once, same message id on a retry; validation against the registry is mandatory; broker outages are not charged against `maxAttempts`; neither SDK writes ordering keys. Never share a scope name between services of different SDKs.
+At-least-once, same message id on a retry; validation against the registry is mandatory; broker outages are not charged against `maxAttempts`; none of them writes ordering keys. Never share a scope name between services of different SDKs.
+
+```go
+writer, _ := polytransit.NewOutboxWriter("orders", m)             // after m.LoadContracts(ctx)
+tx, _ := db.BeginTx(ctx, nil)                                     // your *sql.Tx
+_, err := writer.EnqueueEvent(ctx, polytransit.SQLTx(tx), "orders.order-submitted", payload)
+err = tx.Commit()
+// worker: polytransit.NewOutboxDispatcher(store, transport, polytransit.OutboxOptions{}, nil), then d.Start(ctx)
+```
