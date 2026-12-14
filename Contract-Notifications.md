@@ -75,4 +75,15 @@ m.on_contract_published(handler, on_resync)          # async callables; call bef
 m.onContractPublished(async (e) => { /* e.name, e.version, e.hash */ }, async () => { /* resync */ });   // before start()
 ```
 
-A handler that throws is logged and does not affect the listener. Malformed bodies are logged and dropped.
+```go
+err := m.OnContractPublished(func(ctx context.Context, e polytransit.ContractPublished) { /* e.Name, e.Version, e.Hash */ },
+    func(ctx context.Context) { /* resync */ })                                  // before Start
+// or let the SDK refresh the contracts it validates: Config{RefreshOnNotification: true, RegistryURL: ...}
+```
+
+In Go, `RefreshOnNotification` refreshes a contract only if the application validates it (a notification naming anything else is
+ignored, so nothing makes the service fetch a contract it never configured), and the registry's answer must carry the hash the
+notification announced (`rejected` otherwise). After a reconnect it reconciles every validated contract, then calls your resync
+handler. A transport without the Notifications capability fails `OnContractPublished` and `New` explicitly.
+
+A handler that throws (Go: panics) is logged and does not affect the listener. Malformed bodies are logged and dropped.
