@@ -129,3 +129,16 @@ A command goes straight to the SQS queue `<prefix><endpoint>__<contract>__cmd` (
 ### Python AWS reliability (PT-942)
 
 Settlement follows the .NET mapping: `Retry`/`Defer` send a delayed copy to the same queue (`Defer` spends no attempt), `Fault`/`Invalid` go to the parking queue with a reason attribute, `Discard` parks nothing; an escaping failure is released until SQS redrives it to the parking queue after `max_receive_count` (without a reason attribute). SQS has no lock renewal, so the transport extends visibility while a handler runs; a handler that outlives it is redelivered with the same message id (use the inbox). `transport.stats` exposes counters. The Python outbox dispatches through the adapter; the .NET standalone dispatcher is not run against it. Details: [aws-sns-sqs-python.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/aws-sns-sqs-python.md#reliability-how-settlement-maps-to-sqs).
+
+## TypeScript: Azure Service Bus events (PT-933)
+
+`npm install @azure/service-bus`, then pass the adapter from the separate entry point `polytransit/azure-servicebus` as the transport. Same topic and subscription names and wire format as the .NET and Python adapters, so TypeScript, Python and .NET services interoperate. `import "polytransit"` never loads an Azure SDK.
+
+```ts
+import { AzureServiceBusTransport } from "polytransit/azure-servicebus";
+
+const transport = new AzureServiceBusTransport("billing", { connectionString: "Endpoint=sb://..." });
+const m = new Messaging({ applicationName: "billing", transport });
+```
+
+`verify-existing` (default, no admin rights) or `create-if-missing`; events only: commands, request/reply and notifications fail explicitly. A missing topic is *not sent* (`TransportResourceMissingError`). Details: [azure-service-bus-typescript.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/azure-service-bus-typescript.md).
