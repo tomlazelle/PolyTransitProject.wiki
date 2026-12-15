@@ -216,3 +216,14 @@ The Go Azure Service Bus module's settlement is tested against the emulator and 
 Change: the Go outbox now charges a missing broker resource (a topic nobody created) against `MaxAttempts`, like TypeScript and Python, so such a row ends as poison instead of retrying for ever; an unreachable broker is still not charged.
 
 Limits: the .NET standalone outbox dispatcher is not run against the adapter, no real-cloud run is recorded, there is no Go replay tool or meter, and the module is not published for `go get` yet. Guide: `docs/azure-service-bus-go.md`.
+
+## Go: AWS SNS/SQS events (PT-946)
+
+The Go SDK has an optional AWS SNS/SQS adapter for events in its own module, `github.com/tomlazelle/PolyTransitProject/go/awssnssqs`, so a RabbitMQ-only `go.mod` lists no AWS SDK (not published for `go get` until nested modules are tagged).
+
+```go
+transport, _ := awssnssqs.New("billing", awssnssqs.Options{Region: "eu-west-1"}) // usual AWS credential chain
+m, _ := polytransit.New(polytransit.Config{ApplicationName: "billing", Transport: transport})
+```
+
+It uses the .NET names (`pt-` topics, `pt-<app>__<contract>` queues, `__dlq` parking queue), raw message delivery and the single `polytransit-headers` attribute, so Go, .NET, Python and TypeScript interoperate. One copy per subscribed application, competing workers per queue. `VerifyExisting` (default) needs no admin permission and fails the start naming anything missing; `CreateIfMissing` creates topic, queues and subscription and never alters an existing queue. Publish outcomes are neutral: missing topic and throttling are not sent, authorization and 4xx are rejected, timeouts are unknown. Commands (PT-947), reliability and the outbox (PT-948) follow; request/reply, notifications, scheduling and FIFO are refused. Tested against LocalStack 4.4; no real-cloud run is recorded. Guide: `docs/aws-sns-sqs-go.md`.
