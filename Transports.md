@@ -142,3 +142,15 @@ const m = new Messaging({ applicationName: "billing", transport });
 ```
 
 `verify-existing` (default, no admin rights) or `create-if-missing`; events only: commands, request/reply and notifications fail explicitly. A missing topic is *not sent* (`TransportResourceMissingError`). Details: [azure-service-bus-typescript.md](https://github.com/tomlazelle/PolyTransitProject/blob/main/docs/azure-service-bus-typescript.md).
+
+## TypeScript: Azure Service Bus commands (PT-934)
+
+`AzureServiceBusTransport` also sends and handles point-to-point commands: `m.sends(contract)` / `m.send(contract, endpoint, payload)` and `m.handles(contract, handler)`.
+
+- **Queue**: one per endpoint and contract, `<endpoint>/<contract>._command` (the .NET name). Workers of the endpoint compete; a command is never fanned out as an event.
+- **Ownership**: the receiving application creates (`create-if-missing`) or verifies (`verify-existing`, startup fails naming the queue) its queue. A sender needs only Send, never creates a queue, and a missing queue is `EndpointNotFoundError` (unroutable).
+- **Accepted vs handled**: `send` resolves when the broker holds the command; handling is later. A timeout is an unknown outcome.
+- **Settlement**: retry copies return to the same queue; invalid or repeatedly failing commands are dead-lettered on the queue's dead-letter queue. At-least-once; the inbox suppresses duplicates.
+- Request/response and native scheduling stay unsupported. Tested on the Service Bus emulator; no real-cloud run recorded.
+
+Guide: `docs/azure-service-bus-typescript.md`.
