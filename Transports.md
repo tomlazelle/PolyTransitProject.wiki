@@ -188,3 +188,11 @@ Guide: `docs/aws-sns-sqs-typescript.md`.
 - Request/response and scheduling stay unsupported. Tested on LocalStack in CI; no real-cloud run recorded.
 
 Guide: `docs/aws-sns-sqs-typescript.md`.
+
+## TypeScript: AWS SNS/SQS reliability and outbox (PT-945)
+
+The TypeScript AWS adapter's settlement is tested against LocalStack and PostgreSQL: each disposition maps to its SQS operation with `x-retry-count` and the canonical message id preserved, visibility is extended while a handler runs, an expired visibility redelivers under the same id, an escaped failure is redriven to the `__dlq` parking queue after `maxReceiveCount`, a replayed parked message keeps its identity, and the inbox suppresses duplicates. A paused broker makes a publish *unknown* and recovers. The PostgreSQL outbox dispatches through the adapter, reusing the stored message id after an unknown outcome or a dispatcher crash.
+
+Fix: the AWS SDK only warns on a request timeout, so the clients now throw; a call is bounded by `(maxRetries + 1) × operationTimeoutMs`.
+
+Limits: the reliability tests run on event queues, the .NET standalone outbox dispatcher is not run against the adapter, and there is no real-cloud run. Guide: `docs/aws-sns-sqs-typescript.md`.
