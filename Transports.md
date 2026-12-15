@@ -208,3 +208,11 @@ Limits: events only (commands are PT-937, the outbox and recovery tests PT-938);
 The Go Azure Service Bus module (`go/azureservicebus`) also carries point-to-point commands: `m.Send(...)` / `m.Handles(...)` over queues `<endpoint>/<contract>._command` (the .NET name). Workers of an endpoint compete on the queue, a command is never fanned out as an event, and a missing queue is `EndpointNotFoundError` (unroutable): a sender never creates a queue, and a handler's startup on a missing queue fails naming it (`CreateIfMissing` creates the receiver's queue). `Send` returns when Service Bus has taken the command, not when it was handled; delivery is at-least-once and the inbox runs a duplicate once. Tested against the emulator, including the .NET wire format; no real-cloud run is recorded.
 
 Limits: request/response, notifications and scheduling are unsupported; the outbox and recovery tests are PT-938; the module is not published for `go get` yet. Guide: `docs/azure-service-bus-go.md`.
+
+## Go: Azure Service Bus reliability and outbox (PT-938)
+
+The Go Azure Service Bus module's settlement is tested against the emulator and PostgreSQL: each disposition maps to its Service Bus operation with `x-retry-count` and the canonical message id preserved, the transport renews locks (the Go SDK does not), a handler that outlives its lock is redelivered under the same id and the lost lock counted, a delivery that cannot be settled is abandoned until the broker dead-letters it at its delivery limit, a replayed dead letter keeps its identity, and a paused broker makes a publish unknown and recovers. The PostgreSQL outbox dispatches through the adapter, reusing the stored message id after an unknown outcome or a dispatcher crash.
+
+Change: the Go outbox now charges a missing broker resource (a topic nobody created) against `MaxAttempts`, like TypeScript and Python, so such a row ends as poison instead of retrying for ever; an unreachable broker is still not charged.
+
+Limits: the .NET standalone outbox dispatcher is not run against the adapter, no real-cloud run is recorded, there is no Go replay tool or meter, and the module is not published for `go get` yet. Guide: `docs/azure-service-bus-go.md`.
