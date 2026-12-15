@@ -154,3 +154,13 @@ const m = new Messaging({ applicationName: "billing", transport });
 - Request/response and native scheduling stay unsupported. Tested on the Service Bus emulator; no real-cloud run recorded.
 
 Guide: `docs/azure-service-bus-typescript.md`.
+
+## TypeScript: Azure Service Bus reliability and outbox (PT-935)
+
+No adapter change was needed; the settlement mapping is now proven against the emulator (`azure-servicebus-reliability.test.ts`).
+
+- **Dispositions**: ack and discard complete; retry and defer schedule a copy then complete (retry advances `x-retry-count`, defer does not; the canonical `x-message-id` is stable); fault and invalid dead-letter with reason and diagnostics; an escaped failure is abandoned until the broker's delivery limit dead-letters it (`MaxDeliveryCountExceeded`), never silently lost.
+- **Locks**: the lock is renewed while a handler runs; a handler that outlives it is redelivered under the same id and counted in `stats.lockLost`.
+- **Duplicates and replay**: the inbox runs a handler once for a message delivered twice; a replayed dead letter keeps its id and gets a full set of attempts.
+- **Outbox**: the PostgreSQL outbox dispatches through the adapter under the stored message id; an unknown outcome leaves the row pending and the retry reuses the id; a dispatcher that dies after the broker accepted a row publishes it again under the same id (consumer sees it twice, the inbox once).
+- Gaps: the .NET standalone dispatcher is not run against it, no replay tool or meter, no real-cloud run recorded.
