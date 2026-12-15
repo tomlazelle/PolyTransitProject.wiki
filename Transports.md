@@ -164,3 +164,15 @@ No adapter change was needed; the settlement mapping is now proven against the e
 - **Duplicates and replay**: the inbox runs a handler once for a message delivered twice; a replayed dead letter keeps its id and gets a full set of attempts.
 - **Outbox**: the PostgreSQL outbox dispatches through the adapter under the stored message id; an unknown outcome leaves the row pending and the retry reuses the id; a dispatcher that dies after the broker accepted a row publishes it again under the same id (consumer sees it twice, the inbox once).
 - Gaps: the .NET standalone dispatcher is not run against it, no replay tool or meter, no real-cloud run recorded.
+
+## TypeScript: AWS SNS/SQS events (PT-943)
+
+New optional entry point `polytransit/aws-sns-sqs` (`AwsSnsSqsTransport`); peers `@aws-sdk/client-sns`, `@aws-sdk/client-sqs`, `@aws-sdk/client-sts`. `import "polytransit"` never loads an AWS SDK.
+
+- **Mapping**: one SNS topic per event contract (`pt-` + escaped name), one SQS queue per application and contract (`pt-<app>__<contract>`, plus a `__dlq` parking queue), raw message delivery, every header in the single `polytransit-headers` attribute: the same names and wire format as .NET and Python. Workers of one application compete on its queue; each application gets its own copy.
+- **Provisioning**: `verify-existing` (default, no admin credentials) names anything missing at startup; `create-if-missing` builds topic, queues, redrive policy, queue policy and a raw subscription, and never alters an existing queue.
+- **Outcomes**: missing topic, throttling, expired credentials, not started = not sent; not authorized or invalid = rejected; timeout or server error = unknown.
+- **Consuming**: long polling, visibility extended at half its length while a handler runs, retry/defer copies with `x-retry-count`, invalid/fault parked with a reason attribute, unrecognised messages parked, stop releases in-flight messages.
+- Tested on LocalStack 4.4 in CI; a real-AWS test is gated and no real-cloud run is recorded. Commands (PT-944) and outbox/recovery (PT-945) come next.
+
+Guide: `docs/aws-sns-sqs-typescript.md`.
