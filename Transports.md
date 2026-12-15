@@ -196,3 +196,9 @@ The TypeScript AWS adapter's settlement is tested against LocalStack and Postgre
 Fix: the AWS SDK only warns on a request timeout, so the clients now throw; a call is bounded by `(maxRetries + 1) × operationTimeoutMs`.
 
 Limits: the reliability tests run on event queues, the .NET standalone outbox dispatcher is not run against the adapter, and there is no real-cloud run. Guide: `docs/aws-sns-sqs-typescript.md`.
+
+## Go: Azure Service Bus events (PT-936)
+
+The Go SDK has an optional Azure Service Bus adapter for events in its own module, `go/azureservicebus` (the core module lists no Azure SDK). It uses the .NET entity names and wire format: topic = contract name, subscription = application name, broker `MessageId` = `x-message-id`, headers as application properties. It gives one copy per subscribed application, competing workers per application, `VerifyExisting` (default, Send and Listen rights) or `CreateIfMissing`, the neutral publish outcomes (a missing topic is not sent, a timeout unknown), lock renewal and basic settlement. Tested against the Service Bus emulator in CI.
+
+Limits: events only (commands are PT-937, the outbox and recovery tests PT-938); schema validation is not exercised through the adapter in its tests; a gated real-namespace test exists and no real-cloud run is recorded; the module is not published for `go get` yet because a nested module needs its own tag. Guide: `docs/azure-service-bus-go.md`.
