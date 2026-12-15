@@ -176,3 +176,15 @@ New optional entry point `polytransit/aws-sns-sqs` (`AwsSnsSqsTransport`); peers
 - Tested on LocalStack 4.4 in CI; a real-AWS test is gated and no real-cloud run is recorded. Commands (PT-944) and outbox/recovery (PT-945) come next.
 
 Guide: `docs/aws-sns-sqs-typescript.md`.
+
+## TypeScript: AWS SNS/SQS commands (PT-944)
+
+`AwsSnsSqsTransport` also sends and handles point-to-point commands: `m.sends(contract)` / `m.send(contract, endpoint, payload)` and `m.handles(contract, handler)`.
+
+- **Queue**: one SQS queue per endpoint and contract, `<prefix><endpoint>__<contract>__cmd` (the .NET name), no SNS. Workers of the endpoint compete; a command is never fanned out as an event or delivered to another endpoint.
+- **Ownership**: the receiving application creates (`create-if-missing`) or verifies (`verify-existing`, startup fails naming the queue) its queue and parking queue. A sender needs only `sqs:GetQueueUrl` and `sqs:SendMessage`, never creates a queue, and a missing queue is `EndpointNotFoundError` (unroutable). `commandQueueOwnerAccountId` covers an endpoint in another account.
+- **Outcomes**: a failed queue lookup sent nothing, so it is not sent (or rejected for a definite refusal); a timeout on the send itself is unknown. Accepted means SQS holds the command, not that it was handled.
+- **Settlement**: retry/defer copies return to the same queue; invalid/fault commands go to the parking queue. At-least-once; the inbox suppresses duplicates by message id.
+- Request/response and scheduling stay unsupported. Tested on LocalStack in CI; no real-cloud run recorded.
+
+Guide: `docs/aws-sns-sqs-typescript.md`.
